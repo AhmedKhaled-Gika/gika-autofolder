@@ -1,6 +1,6 @@
 /* Gika Auto_Folder — online config. */
 var GIKA_CONFIG = {
-  version: "1.2.0",
+  version: "0.7.21",
   user: "AhmedKhaled-Gika",
   repo: "gika-autofolder",
   branch: "main",
