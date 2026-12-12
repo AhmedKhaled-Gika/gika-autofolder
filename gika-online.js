@@ -35,16 +35,39 @@
 
   var mid = machineId();
 
-  function httpGet(url, cb) {
+  function httpGet(url, cb, tries) {
+    tries = tries || 0;
     try {
       https.get(url, function (res) {
-        if (res.statusCode !== 200) { cb(""); res.resume(); return; }
+        if (res.statusCode !== 200) {
+          res.resume();
+          if (tries < 2) { httpGet(url, cb, tries + 1); } else { cb(""); }
+          return;
+        }
         var data = "";
         res.setEncoding("utf8");
         res.on("data", function (c) { data += c; });
         res.on("end", function () { cb(data); });
-      }).on("error", function () { cb(""); });
+        res.on("error", function () { if (tries < 2) { httpGet(url, cb, tries + 1); } else { cb(""); } });
+      }).on("error", function () { if (tries < 2) { httpGet(url, cb, tries + 1); } else { cb(""); } });
     } catch (e) { cb(""); }
+  }
+
+  function localLicenses() {
+    try {
+      var dir = extensionDir();
+      if (!dir) { return []; }
+      var p = path.join(dir, "licenses.json");
+      if (fs.existsSync(p)) { return JSON.parse(fs.readFileSync(p, "utf8")); }
+    } catch (e) {}
+    return [];
+  }
+
+  function fetchLicenses(cb) {
+    httpGet(base() + "licenses.json?x=" + Date.now(), function (txt) {
+      if (!txt) { cb(localLicenses()); return; }
+      try { cb(JSON.parse(txt)); } catch (e) { cb(localLicenses()); }
+    });
   }
 
   function extensionDir() {
@@ -84,14 +107,11 @@
     document.getElementById("licenseApply").addEventListener("click", function () {
       var key = (document.getElementById("licenseKey").value || "").trim();
       if (!key) { return; }
-      httpGet(base() + "licenses.json", function (txt) {
+      fetchLicenses(function (list) {
         var ok = false;
-        try {
-          var list = JSON.parse(txt);
-          for (var i = 0; i < list.length; i++) {
-            if (list[i].machine === mid && list[i].key === key) { ok = true; break; }
-          }
-        } catch (e) {}
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].machine === mid && list[i].key === key) { ok = true; break; }
+        }
         if (ok) {
           try { localStorage.setItem("gika_license_key", key); localStorage.setItem("gika_license_machine", mid); } catch (e2) {}
           wrap.parentNode.removeChild(wrap);
@@ -112,14 +132,11 @@
       cachedMachine = localStorage.getItem("gika_license_machine") || "";
     } catch (e) {}
     if (cachedKey && cachedMachine === mid) { return; }
-    httpGet(base() + "licenses.json", function (txt) {
+    fetchLicenses(function (list) {
       var ok = false;
-      try {
-        var list = JSON.parse(txt);
-        for (var i = 0; i < list.length; i++) {
-          if (list[i].machine === mid && list[i].key === cachedKey) { ok = true; break; }
-        }
-      } catch (e) {}
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].machine === mid && list[i].key === cachedKey) { ok = true; break; }
+      }
       if (!ok) { showLicenseDialog(); }
     });
   }
