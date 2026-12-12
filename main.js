@@ -1,0 +1,1067 @@
+/* ============================================================
+   main.js - "Auto Folders" panel logic (CEP)
+   ============================================================ */
+(function () {
+  "use strict";
+
+  /* ================= عدّل أسماء الفولدرات من هنا ================= */
+  var FOLDERS = [
+    "Source",
+    "Sound Design",
+    "SRT",
+    "Transition",
+    "Footage",
+    "Music",
+    "TimeLine",
+    "VoiceOver",
+    "Nested",
+    "Comp",
+    "Adjustment"
+  ];
+  /* ============================================================== */
+
+  var SEP = "\u0001";        // نفس الفاصل الموجود في host.jsx
+  var FIELD = "\u0002";      // فاصل بيانات العنصر
+  var POLL_MS = 2000;
+  var KEY_AUTO = "af_auto_ask";
+  var KEY_SKIP = "af_skipped_projects";
+
+  var folderHints = [
+    "صور، تصميم، وأصول عامة",
+    "مؤثرات وأصوات قصيرة (أقل من 30ث)",
+    "ملفات الترجمة SRT / ASS",
+    "انتقالات و Wipe",
+    "فيديو وملفات عامة",
+    "موسيقى وأصوات طويلة (30ث+)",
+    "Sequences الرئيسية",
+    "تعليق صوتي / Voice over",
+    "Sequences متداخلة",
+    "ملفات After Effects",
+    "Adjustment Layer وملفات File > New"
+  ];
+
+  function el(id) { return document.getElementById(id); }
+  function showOverlay(node) { if (node) { node.classList.remove("hidden"); } }
+  function hideOverlay(node) { if (node) { node.classList.add("hidden"); } }
+
+  var tabMain        = document.getElementById("tabMain");
+  var tabBrowse      = document.getElementById("tabBrowse");
+  var mainTab        = document.getElementById("mainTab");
+  var browseTab      = document.getElementById("browseTab");
+  var browseSelect   = document.getElementById("browseFolderSelect");
+  var browseList     = document.getElementById("browseFileList");
+  var browsePreview  = document.getElementById("browsePreview");
+
+  tabMain.addEventListener("click", function () {
+    mainTab.hidden = false;
+    browseTab.hidden = true;
+    tabMain.className = "tab active";
+    tabBrowse.className = "tab";
+  });
+  tabBrowse.addEventListener("click", function () {
+    mainTab.hidden = true;
+    browseTab.hidden = false;
+    tabMain.className = "tab";
+    tabBrowse.className = "tab active";
+    fillBrowseSelect();
+  });
+
+  var statusEl       = document.getElementById("status");
+  var logEl          = document.getElementById("log");
+  var folderOverlay  = document.getElementById("folderOverlay");
+  var folderGrid     = document.getElementById("folderGrid");
+  var folderCount    = document.getElementById("folderCount");
+  var folderSelected = document.getElementById("folderSelected");
+  var autoAsk        = document.getElementById("autoAsk");
+
+  var pickOverlay  = document.getElementById("pickOverlay");
+  var pickList     = document.getElementById("pickList");
+  var pickSearch   = document.getElementById("pickSearch");
+  var pickTitle    = document.getElementById("pickTitle");
+  var pickSub      = document.getElementById("pickSub");
+  var pickIcon     = document.getElementById("pickIcon");
+  var pickCount    = document.getElementById("pickCount");
+  var pickSelected = document.getElementById("pickSelected");
+  var pickNext     = document.getElementById("pickNext");
+  var pickBack     = document.getElementById("pickBack");
+  var stepsEl      = document.getElementById("steps");
+  var askOverlay   = document.getElementById("askOverlay");
+  var scanChips    = document.getElementById("scanChips");
+
+  var csInterface = new CSInterface();
+  var skipped = load(KEY_SKIP, {});
+
+  function load(k, def) {
+    try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : def; }
+    catch (e) { return def; }
+  }
+  function save(k, v) {
+    try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+  }
+  function log(m) { logEl.textContent = m; }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function escAttr(s) { return esc(s).replace(/"/g, "&quot;"); }
+  function es(script, cb) {
+    try {
+      csInterface.evalScript(script, cb || function () {});
+    } catch (e) {
+      statusEl.innerHTML =
+        '<span class="err">مش قادر أوصل للبريمير — اتأكد إن البانل مفتوح جوه البريمير نفسه.</span>';
+    }
+  }
+
+  /* ---------- الوضع التلقائي ---------- */
+  autoAsk.checked = load(KEY_AUTO, true);
+  function syncAskSwitch() {
+    var sw = document.getElementById("autoAskSwitch");
+    var st = document.getElementById("autoAskState");
+    if (sw) { sw.className = autoAsk.checked ? "switch on" : "switch"; }
+    if (st) { st.textContent = autoAsk.checked ? "مفعّل" : "معطّل"; }
+  }
+  document.getElementById("autoAskSwitch").addEventListener("click", function () {
+    autoAsk.checked = !autoAsk.checked;
+    save(KEY_AUTO, autoAsk.checked);
+    syncAskSwitch();
+    log(autoAsk.checked ? "السؤال التلقائي مفعّل" : "السؤال التلقائي معطّل");
+  });
+  autoAsk.addEventListener("change", syncAskSwitch);
+  syncAskSwitch();
+
+  document.getElementById("refreshPanelBtn").addEventListener("click", function () {
+    var btn = this;
+    btn.classList.add("busy");
+    setTimeout(function () { btn.classList.remove("busy"); }, 700);
+    connect();
+    pollFolders();
+    log("تم تحديث الحالة.");
+  });
+
+  document.getElementById("newFolderCloseX").addEventListener("click", function () {
+    hideOverlay(el("newFolderOverlay"));
+  });
+
+  /* ---------- مراقبة المشروع ---------- */
+  function handleInfo(res) {
+    if (!res) return;
+    if (res === "EvalScript error.") return;
+    if (res.indexOf("ERR:") === 0) { log(res); return; }
+    if (res === "NONE") { statusEl.textContent = "مفيش مشروع مفتوح."; return; }
+
+    var parts = res.split("|");
+    if (parts.length < 3) return;
+    var name = parts[0];
+    var path = parts[1];
+    var count = parseInt(parts[2], 10);
+    var empty = (count === 0);
+
+    statusEl.innerHTML =
+      "المشروع: <b>" + esc(name) + "</b><br>" +
+      (empty
+        ? '<span class="ok">فاضي وجاهز — ممكن نعمل الفولدرات</span>'
+        : "فيه " + count + " عنصر جوه البانل");
+
+    var identity = name + "|" + path;
+    if (empty && autoAsk.checked && !skipped[identity]) {
+      openAsk(identity);
+    }
+  }
+
+  /* ---------- نافذة إنشاء الفولدرات (منظمة واختيارية) ---------- */
+  function openFolderDialog(identity) {
+    var html = "";
+    for (var i = 0; i < FOLDERS.length; i++) {
+      html += '<label class="fcard picked">' +
+                '<input type="checkbox" class="folderChk" data-i="' + i + '" checked>' +
+                '<span class="fnum">' + (i + 1) + '</span>' +
+                '<span class="finfo">' +
+                  '<span class="fname2">' + esc(FOLDERS[i]) + '</span>' +
+                  '<span class="fhint">' + esc(folderHints[i] || "") + '</span>' +
+                '</span>' +
+              '</label>';
+    }
+    folderGrid.innerHTML = html;
+    folderOverlay.dataset.identity = identity || "";
+    folderCount.textContent = FOLDERS.length + " فولدر";
+    updateFolderCount();
+    showOverlay(folderOverlay);
+  }
+
+  function updateFolderCount() {
+    var boxes = folderGrid.querySelectorAll(".folderChk");
+    var n = 0;
+    for (var i = 0; i < boxes.length; i++) { if (boxes[i].checked) { n++; } }
+    folderSelected.textContent = n + " مختار";
+  }
+
+  folderGrid.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("folderChk")) { return; }
+    t.parentNode.classList.toggle("picked", t.checked);
+    updateFolderCount();
+  });
+
+  function setAllFolders(v) {
+    var boxes = folderGrid.querySelectorAll(".folderChk");
+    for (var i = 0; i < boxes.length; i++) {
+      boxes[i].checked = v;
+      var card = boxes[i].parentNode;
+      while (card && !card.classList.contains("fcard")) { card = card.parentNode; }
+      if (card) { card.classList.toggle("picked", v); }
+    }
+    updateFolderCount();
+  }
+  document.getElementById("folderAll").addEventListener("click", function () { setAllFolders(true); });
+  document.getElementById("folderNone").addEventListener("click", function () { setAllFolders(false); });
+
+  function markSkipped() {
+    var identity = folderOverlay.dataset.identity;
+    if (identity) { skipped[identity] = true; save(KEY_SKIP, skipped); }
+    hideOverlay(folderOverlay);
+  }
+
+  function openAsk(identity) {
+    openFolderDialog(identity);
+  }
+
+  function runCreateBins(names) {
+    es('AFP_createBins("' + names.join(SEP) + '")', function (res) {
+      if (res && res.indexOf("OK:") === 0) {
+        log("تم إنشاء " + res.substring(3) + " فولدر ✔");
+      } else {
+        log("حصلت مشكلة: " + res);
+      }
+    });
+  }
+
+  document.getElementById("folderApply").addEventListener("click", function () {
+    var names = [];
+    var boxes = folderGrid.querySelectorAll(".folderChk");
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].checked) { names.push(FOLDERS[parseInt(boxes[i].getAttribute("data-i"), 10)]); }
+    }
+    markSkipped();
+    if (names.length) { runCreateBins(names); } else { log("مفيش فولدرات مختارة."); }
+  });
+
+  document.getElementById("folderCancel").addEventListener("click", function () {
+    var wasAuto = !!folderOverlay.dataset.identity;
+    markSkipped();
+    log(wasAuto ? "تمام — مش هسألك على المشروع ده تاني." : "اتلغى إنشاء الفولدرات.");
+  });
+
+  document.getElementById("createNow").addEventListener("click", function () {
+    openFolderDialog("");
+  });
+
+  /* ============================================================
+     معالج اختيار Source / VoiceOver — خطوتين منفصلتين
+     ============================================================ */
+  var AUDIO_EXTS = ["wav", "mp3", "aac", "m4a", "aif", "aiff", "flac", "ogg", "opus"];
+  var orderItems = [];
+  var pickSteps = [];
+  var pickStep = 0;
+  var pickTarget = "";   // اختيار يدوي لفولدر واحد: Source / VoiceOver / Transition
+  var selections = { source: {}, vo: {}, transition: {}, custom: {} };
+  var detected = { audio: 0, video: 0, total: 0 };
+
+  function activeKey() { return pickSteps[pickStep]; }
+
+  function handleScanResult(res) {
+    if (!res) { log("مفيش رد من البريمير."); return; }
+    if (res.indexOf("ERR:") === 0 || res === "NOPROJECT") { log("حصلت مشكلة: " + res); return; }
+
+    orderItems = [];
+    if (res !== "") {
+      var chunks = res.split(SEP);
+      for (var i = 0; i < chunks.length; i++) {
+        var f = chunks[i].split(FIELD);
+        if (f.length < 2) { continue; }
+        var nm = f[0];
+        var auto = f[1];
+        var dur = parseFloat(f[2]);
+        try { nm = decodeURIComponent(nm); } catch (e) {}
+        try { auto = decodeURIComponent(auto); } catch (e2) {}
+        orderItems.push({
+          name: nm,
+          auto: auto,
+          dur: isNaN(dur) ? -1 : dur,
+          ext: (f[3] || "").toLowerCase(),
+          where: f[4] ? decodeURIComponent(f[4]) : ""
+        });
+      }
+    }
+
+    detected = { audio: 0, video: 0, total: orderItems.length };
+    for (var j = 0; j < orderItems.length; j++) {
+      if (AUDIO_EXTS.indexOf(orderItems[j].ext) >= 0) { detected.audio++; }
+      else { detected.video++; }
+    }
+
+    var chips = '<span class="chip">' + detected.total + ' ملف</span>';
+    if (detected.audio) { chips += '<span class="chip audio">🎙 ' + detected.audio + ' صوت</span>'; }
+    if (detected.video) { chips += '<span class="chip video">🎬 ' + detected.video + ' فيديو/صور</span>'; }
+    scanChips.innerHTML = chips;
+
+    showOverlay(askOverlay);
+  }
+
+  // بيقرر تلقائيًا أنهي خطوات لازم تظهر حسب نوع الملفات الموجودة
+  function startWizard() {
+    pickSteps = [];
+    if (detected.video > 0) { pickSteps.push("source"); }
+    if (detected.audio > 0) { pickSteps.push("vo"); }
+    if (!pickSteps.length) { runSort([], []); return; }
+
+    selections = { source: {}, vo: {}, transition: {}, custom: {} };
+    pickStep = 0;
+    pickSearch.value = "";
+    renderPick();
+    showOverlay(pickOverlay);
+  }
+
+  function stepLabel(key) {
+    if (key === "custom") { return pickTarget || "فولدر جديد"; }
+    return key === "source" ? "Source" : (key === "transition" ? "Transition" : "VoiceOver");
+  }
+
+  function renderPick() {
+    var key = activeKey();
+    if (!selections[key]) { selections[key] = {}; }
+    var isSource = (key === "source");
+    var isTransition = (key === "transition");
+    var isLast = (pickStep === pickSteps.length - 1);
+    pickOverlay.className = "overlay " + ((isSource && !pickTarget) ? "mode-source" : "mode-vo");
+    showOverlay(pickOverlay);
+
+    pickIcon.textContent = activeKey() === "custom" ? "✚" :
+                           (isSource ? "◈" : (isTransition ? "⇄" : "🎙"));
+    pickTitle.textContent = "ملفات " + stepLabel(key);
+    if (pickTarget) {
+      pickSub.textContent = "اختار الملفات اللي عايزها تروح " +
+        stepLabel(key) + " — والباقي مايتحركش من مكانه";
+    } else {
+      pickSub.textContent = isSource
+        ? "ملفات فيديو/صور — اختار اللي عايزها تروح Source والباقي Footage"
+        : "ملفات صوت — اختار اللي عايزه يروح VoiceOver والباقي حسب المدة";
+    }
+
+    var stepsHtml = "";
+    for (var s = 0; s < pickSteps.length; s++) {
+      var sk = pickSteps[s];
+      var cls = "step" + (s === pickStep ? " active" : (s < pickStep ? " done" : ""));
+      stepsHtml += '<span class="' + cls + '">' + (s + 1) + ' · ' + stepLabel(sk) + '</span>';
+      if (s < pickSteps.length - 1) { stepsHtml += '<span class="step-line"></span>'; }
+    }
+    stepsEl.innerHTML = stepsHtml;
+
+    var nextKey = pickSteps[pickStep + 1];
+    pickNext.textContent = isLast
+      ? (pickTarget ? "انقل المختار ✔" : "اعمل الترتيب ✔")
+      : ("التالي: " + stepLabel(nextKey) + " ←");
+    pickBack.textContent = pickTarget ? "إلغاء" : ((pickStep === 0) ? "رجوع للسؤال" : "رجوع");
+
+    var q = (pickSearch.value || "").trim().toLowerCase();
+    var html = "";
+    var visible = 0;
+
+    for (var i = 0; i < orderItems.length; i++) {
+      var it = orderItems[i];
+      if (q && it.name.toLowerCase().indexOf(q) < 0) { continue; }
+      visible++;
+      var checked = selections[key][it.name] ? true : false;
+      var ext = (it.ext || "FILE").toUpperCase();
+      var meta = esc(it.auto) + (it.dur >= 0 ? " · " + Math.round(it.dur) + "ث" : "") +
+                 (it.where && it.where !== "Root" ? " · من: " + esc(it.where) : "");
+      html += '<label class="frow' + (checked ? " picked" : "") + '">' +
+                '<input type="checkbox" class="pickChk" data-i="' + i + '"' + (checked ? " checked" : "") + '>' +
+                '<span class="fext">' + esc(ext) + '</span>' +
+                '<span class="fbody">' +
+                  '<span class="fname">' + esc(it.name) + '</span>' +
+                  '<span class="fmeta">' + meta + '</span>' +
+                '</span>' +
+              '</label>';
+    }
+
+    pickList.innerHTML = html || '<div class="empty">مفيش ملفات مطابقة للبحث.</div>';
+    pickCount.textContent = visible + " ملف";
+    updateSelectedCount();
+  }
+
+  function updateSelectedCount() {
+    var set = selections[activeKey()];
+    var n = 0;
+    for (var k in set) { if (set.hasOwnProperty(k)) { n++; } }
+    pickSelected.textContent = n + " مختار";
+  }
+
+  function setVisible(v) {
+    var set = selections[activeKey()];
+    for (var i = 0; i < orderItems.length; i++) {
+      if (v) { set[orderItems[i].name] = 1; }
+      else { delete set[orderItems[i].name]; }
+    }
+    renderPick();
+  }
+
+  pickList.addEventListener("change", function (e) {
+    var t = e.target;
+    if (!t.classList || !t.classList.contains("pickChk")) { return; }
+    var idx = parseInt(t.getAttribute("data-i"), 10);
+    var nm = orderItems[idx].name;
+    var set = selections[activeKey()];
+    if (t.checked) { set[nm] = 1; } else { delete set[nm]; }
+    t.parentNode.classList.toggle("picked", t.checked);
+    updateSelectedCount();
+  });
+
+  pickSearch.addEventListener("input", renderPick);
+  document.getElementById("pickAll").addEventListener("click", function () { setVisible(true); });
+  document.getElementById("pickNone").addEventListener("click", function () { setVisible(false); });
+
+  function namesFromSet(set) {
+    var out = [];
+    for (var k in set) { if (set.hasOwnProperty(k)) { out.push(encodeURIComponent(k)); } }
+    return out;
+  }
+
+  function finishPicking() {
+    hideOverlay(pickOverlay);
+    if (pickTarget) {
+      runMoveTo(pickTarget, namesFromSet(selections[activeKey()]));
+      pickTarget = "";
+      return;
+    }
+    runSort(namesFromSet(selections.source), namesFromSet(selections.vo));
+  }
+
+  function advanceStep() {
+    pickStep++;
+    pickSearch.value = "";
+    renderPick();
+    pickList.scrollTop = 0;
+  }
+
+  pickNext.addEventListener("click", function () {
+    if (pickStep < pickSteps.length - 1) { advanceStep(); }
+    else { finishPicking(); }
+  });
+
+  pickBack.addEventListener("click", function () {
+    if (pickTarget) {
+      hideOverlay(pickOverlay);
+      pickTarget = "";
+      log("اتلغى الاختيار.");
+    } else if (pickStep === 0) {
+      hideOverlay(pickOverlay);
+      showOverlay(askOverlay);
+    } else {
+      pickStep--;
+      pickSearch.value = "";
+      renderPick();
+      pickList.scrollTop = 0;
+    }
+  });
+
+  /* ---------- سؤال البداية ---------- */
+  document.getElementById("askCancel").addEventListener("click", function () {
+    hideOverlay(askOverlay);
+    log("اتلغى الترتيب.");
+  });
+  document.getElementById("askNo").addEventListener("click", function () {
+    hideOverlay(askOverlay);
+    runSort([], []);
+  });
+  document.getElementById("askYes").addEventListener("click", function () {
+    hideOverlay(askOverlay);
+    startWizard();
+  });
+
+  /* ---------- تنفيذ الترتيب ---------- */
+  function runSort(sourceNames, voNames) {
+    log("جاري الترتيب…");
+    var script = 'AFP_sortFiles("' + sourceNames.join(SEP) + '","' + voNames.join(SEP) + '")';
+    es(script, function (res) {
+      if (!res) { log("مفيش رد من البريمير."); return; }
+      if (res.indexOf("OK:") !== 0) { log("حصلت مشكلة: " + res); return; }
+
+      var p = res.substring(3).split("|");
+      var moved = p[0];
+      var failed = p[1];
+      var created = p[2];
+      var skipped = p[3];
+      var fixed = p[4];
+      var summary = p[5] || "";
+      var createdNames = p[6] || "";
+
+      var msg = "تم نقل " + moved + " ملف ✔";
+      if (fixed !== "0") msg += " — ورجّع " + fixed + " فولدر متداخل لمكانهم";
+      if (created !== "0") msg += " — فولدرات جديدة: " + createdNames.replace(/,/g, " · ");
+      if (skipped !== "0") msg += " — وسيب " + skipped + " عنصر في مكانهم";
+      if (failed !== "0") msg += " — فشل نقل " + failed;
+      if (summary) msg += "\n" + summary.replace(/,/g, "   ·   ");
+      log(msg);
+    });
+  }
+
+  function runMoveTo(folder, names) {
+    log("جاري نقل المختارين إلى " + folder + "…");
+    es('AFP_moveTo("' + folder + '","' + names.join(SEP) + '")', function (res) {
+      if (!res) { log("مفيش رد من البريمير."); return; }
+      if (res.indexOf("OK:") !== 0) { log("حصلت مشكلة: " + res); return; }
+      var p = res.substring(3).split("|");
+      var moved = p[0], failed = p[1], created = p[2], name = p[3] || folder;
+      var msg = "تم نقل " + moved + " ملف إلى " + name + " ✔";
+      if (created !== "0") msg += " — واتعمل الفولدر";
+      if (failed !== "0") msg += " — فشل نقل " + failed;
+      log(msg);
+    });
+  }
+
+  function openSinglePick(folder) {
+    log("جاري قراءة ملفات المشروع…");
+    es("AFP_scanItems()", function (res) {
+      var items = [];
+      if (res && res.indexOf("ERR:") !== 0 && res !== "NOPROJECT" && res !== "") {
+        var chunks = res.split(SEP);
+        for (var i = 0; i < chunks.length; i++) {
+          var f = chunks[i].split(FIELD);
+          if (f.length < 2) { continue; }
+          var nm = f[0], auto = f[1], dur = parseFloat(f[2]);
+          try { nm = decodeURIComponent(nm); } catch (e) {}
+          try { auto = decodeURIComponent(auto); } catch (e2) {}
+          var where = f[4] ? decodeURIComponent(f[4]) : "";
+          items.push({ name: nm, auto: auto, dur: isNaN(dur) ? -1 : dur,
+                       ext: f[3] || "", where: where });
+        }
+      }
+      if (!items.length) { log("مفيش ملفات جاهزة للاختيار."); return; }
+      orderItems = items;
+      pickTarget = folder;
+      pickSteps = [folder === "Source" ? "source" :
+                   (folder === "Transition" ? "transition" :
+                    (folder === "VoiceOver" ? "vo" : "custom"))];
+      selections = { source: {}, vo: {}, transition: {}, custom: {} };
+      pickStep = 0;
+      pickSearch.value = "";
+      renderPick();
+      showOverlay(pickOverlay);
+    });
+  }
+
+  document.getElementById("pickSourceBtn").addEventListener("click", function () { openSinglePick("Source"); });
+  document.getElementById("pickVoBtn").addEventListener("click", function () { openSinglePick("VoiceOver"); });
+  document.getElementById("pickTransitionBtn").addEventListener("click", function () { openSinglePick("Transition"); });
+
+  document.getElementById("sortFiles").addEventListener("click", function () {
+    runSort([], []);
+  });
+
+  /* ---------- فولدرات المشروع (تقرأ تلقائيًا) ---------- */
+  var lastBinNames = "";
+  var projectFolderNames = [];
+
+  function renderProjectFolders(res) {
+    if (!res || res.indexOf("ERR:") === 0 || res === "NOPROJECT") {
+      el("projectFolders").innerHTML = '<div class="sub">مفيش مشروع مفتوح.</div>';
+      lastBinNames = "";
+      return;
+    }
+    var names = [];
+    var chunks = res.split(SEP);
+    for (var i = 0; i < chunks.length; i++) {
+      if (!chunks[i]) { continue; }
+      try { names.push(decodeURIComponent(chunks[i])); }
+      catch (e) { names.push(chunks[i]); }
+    }
+    var key = names.join("|");
+    if (key === lastBinNames) { return; }
+    lastBinNames = key;
+    projectFolderNames = names;
+    var bc = document.getElementById("binsCount");
+    if (bc) { bc.textContent = names.length + " BINS"; }
+    fillBrowseSelect();
+
+    if (!names.length) {
+      el("projectFolders").innerHTML = '<div class="sub">مفيش فولدرات في المشروع.</div>';
+      return;
+    }
+    var html = "";
+    for (var j = 0; j < names.length; j++) {
+      html += '<button style="width:100%;margin-bottom:5px;background:#3a4a5a;" ' +
+              'data-folder="' + escAttr(names[j]) + '">📁 ' + esc(names[j]) + '</button>';
+    }
+    el("projectFolders").innerHTML = html;
+  }
+
+  el("projectFolders").addEventListener("click", function (e) {
+    if (!e.target.getAttribute) { return; }
+    var folder = e.target.getAttribute("data-folder");
+    if (folder) { openSinglePick(folder); }
+  });
+
+  function pollFolders() {
+    es("AFP_listBins()", renderProjectFolders);
+  }
+
+  /* ---------- تاب تصفح ملفات الفولدر ---------- */
+  function fillBrowseSelect() {
+    var current = browseSelect.value;
+    var html = "";
+    for (var i = 0; i < projectFolderNames.length; i++) {
+      html += '<option value="' + escAttr(projectFolderNames[i]) + '">' +
+              esc(projectFolderNames[i]) + '</option>';
+    }
+    browseSelect.innerHTML = html;
+    if (current) { browseSelect.value = current; }
+    showBrowseFiles();
+  }
+
+  var browseItems = [];
+  var browsePath = [];
+
+  function kindBadge(kind) {
+    if (kind === "image") { return "🖼 صورة"; }
+    if (kind === "audio") { return "🎵 صوت"; }
+    if (kind === "video") { return "🎬 فيديو"; }
+    return "📄 ملف";
+  }
+
+  function mediaUrl(path) {
+    var p = String(path || "").replace(/\\/g, "/");
+    if (!p) { return ""; }
+    if (p.charAt(0) === "/") { return "file://" + p; }
+    return "file:///" + p;
+  }
+
+  function thumbHtml(path, kind) {
+    var url = mediaUrl(path);
+    if (!url) { return '<span class="pv-thumb icon">📄</span>'; }
+    if (kind === "image") {
+      return '<img class="pv-thumb" src="' + escAttr(url) + '">';
+    }
+    if (kind === "video") {
+      return '<video class="pv-thumb" src="' + escAttr(url) + '#t=0.1" preload="metadata" muted></video>';
+    }
+    if (kind === "audio") { return '<span class="pv-thumb icon">🎵</span>'; }
+    return '<span class="pv-thumb icon">📄</span>';
+  }
+
+  var player = null;
+  var trimGen = 0;
+
+  var FFMPEG = "C:\\Users\\ahmed\\AppData\\Local\\Microsoft\\WinGet\\Packages\\Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe\\ffmpeg-9.0.2-full_build\\bin\\ffmpeg.exe";
+  var trimCache = {};
+
+  function strHash(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) { h = ((h << 5) - h + s.charCodeAt(i)) | 0; }
+    return Math.abs(h);
+  }
+
+  // Build a real trimmed file so CEP drag can carry the marked segment.
+  function prepareTrim(item, inSec, outSec, cb) {
+    try {
+      var os = require("os"), path = require("path"), fs = require("fs"), cp = require("child_process");
+      var key = item.path + "|" + inSec + "|" + outSec;
+      if (trimCache[key]) { cb(trimCache[key]); return; }
+      var ext = String(item.ext || "mp4");
+      if (ext.charAt(0) !== ".") { ext = "." + ext; }
+      var out = path.join(os.tmpdir(), "gika_trim_" + strHash(key) + ext);
+      var args = ["-y", "-ss", String(inSec), "-i", item.path,
+                  "-t", String(outSec - inSec), "-c", "copy", out];
+      cp.execFile(FFMPEG, args, function (err) {
+        if (!err && fs.existsSync(out) && fs.statSync(out).size > 0) {
+          trimCache[key] = out;
+          cb(out);
+        } else {
+          cb("");
+        }
+      });
+    } catch (e) {
+      cb("");
+    }
+  }
+
+  function fmtTime(s) {
+    if (!isFinite(s) || s < 0) { s = 0; }
+    var m = Math.floor(s / 60);
+    var sec = Math.floor(s % 60);
+    return (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
+  }
+
+  function previewItem(idx) {
+    var it = browseItems[idx];
+    if (!it || it.kind === "folder") { return; }
+    var url = mediaUrl(it.path);
+    var name = esc(it.name);
+    var badge = '<span class="kind-badge ' + esc(it.kind) + '">' + kindBadge(it.kind) + '</span>';
+    if (!url) {
+      browsePreview.innerHTML = '<div class="pv-card"><div class="pv-head">' + badge +
+        '<span class="pv-name">' + name + '</span></div><div class="pv-body">' +
+        '<div class="sub">مفيش مسار للعرض.</div></div></div>';
+      return;
+    }
+
+    var isVideo = (it.kind === "video");
+    var isAudio = (it.kind === "audio");
+    var fpsField = isVideo
+      ? '<span class="sub" id="pvFpsHint" style="margin:0;">FPS…</span>' +
+        '<input id="pvFps" class="pv-fps" value="30">'
+      : "";
+    var stage = "";
+    if (isVideo) {
+      stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
+              '<video id="pvMedia" src="' + escAttr(url) + '" preload="metadata"></video></div>';
+    } else if (isAudio) {
+      stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
+              '<div class="pv-art">🎵</div></div>' +
+              '<audio id="pvMedia" src="' + escAttr(url) + '" preload="metadata"></audio>';
+    } else if (it.kind === "image") {
+      stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
+              '<img src="' + escAttr(url) + '"></div>';
+    } else {
+      stage = '<div class="sub">' + esc(url) + '</div>';
+    }
+    var playBtn = (isVideo || isAudio) ? '<button class="pv-btn" id="pvPlay">▶</button>' : "";
+    var stepBtns = isVideo
+      ? '<button class="pv-btn" id="pvPrev">◀| فريم</button>' +
+        '<button class="pv-btn" id="pvNext">|▶ فريم</button>'
+      : "";
+
+    browsePreview.innerHTML = '<div class="pv-card">' +
+      '<div class="pv-head">' + badge + '<span class="pv-name">' + name + '</span>' +
+        (it.path ? '<span class="pv-mark-info" id="pvMarkInfo">بدون marks — كامل الملف</span>' : "") +
+        (it.path ? '<span class="pv-drag-hint">اسحب ↗</span>' : "") +
+        fpsField + '</div>' +
+      stage +
+      '<div class="pv-controls">' +
+        '<div class="pv-track-wrap"><div class="pv-marks" id="pvMarks"></div>' +
+          '<input type="range" class="pv-range" id="pvRange" min="0" max="100" step="0.01" value="0"></div>' +
+        '<div class="pv-row">' + playBtn + stepBtns +
+          '<span class="pv-tc" id="pvTime">00:00 / 00:00</span></div>' +
+        '<div class="pv-row" style="margin-top:6px;">' +
+          '<button class="pv-btn mark-in" id="pvIn">Mark In [</button>' +
+          '<button class="pv-btn mark-out" id="pvOut">Mark Out ]</button>' +
+          '<button class="pv-btn" id="pvClear">مسح</button></div>' +
+        '<div class="pv-row" style="margin-top:6px;">' +
+          '<button class="pv-btn insert" id="pvInsert">انزل المقطع على التايم لاين ✔</button></div>' +
+      '</div></div>';
+
+    trimGen++;
+    player = {
+      it: it, media: document.getElementById("pvMedia") || null,
+      range: document.getElementById("pvRange"),
+      timeEl: document.getElementById("pvTime"),
+      marks: document.getElementById("pvMarks"),
+      kind: it.kind, in: -1, out: -1, dur: 0
+    };
+
+    function duration() {
+      if (it.kind === "image") { return 5; }
+      var d = player.media ? player.media.duration : 0;
+      return (isFinite(d) && d > 0) ? d : 0;
+    }
+    function now() {
+      if (it.kind === "image") { return 0; }
+      return player.media ? (player.media.currentTime || 0) : 0;
+    }
+    function fps() {
+      var f = parseFloat((document.getElementById("pvFps") || {}).value);
+      return (isFinite(f) && f > 0) ? f : 30;
+    }
+    function updateUi() {
+      var d = duration();
+      player.dur = d;
+      if (player.range) {
+        player.range.max = String(d || 100);
+        player.range.value = String(now());
+      }
+      if (player.timeEl) { player.timeEl.textContent = fmtTime(now()) + " / " + fmtTime(d); }
+      if (player.marks && d > 0) {
+        var lo = player.in;
+        var hi = player.out;
+        if (lo >= 0 && hi >= 0 && hi < lo) { var tmp = lo; lo = hi; hi = tmp; }
+        var a = lo >= 0 ? (lo / d) * 100 : -1;
+        var b = hi >= 0 ? (hi / d) * 100 : -1;
+        var h = "";
+        if (a >= 0 && b >= a) {
+          h += '<div class="pv-mark-out" style="left:' + a + '%;width:' + (b - a) + '%"></div>';
+        }
+        if (a >= 0) { h += '<div class="pv-mark-in" style="left:' + a + '%;width:2px"></div>'; }
+        if (b >= a && b >= 0) { h += '<div class="pv-mark-out" style="left:' + b + '%;width:2px"></div>'; }
+        player.marks.innerHTML = h;
+      }
+      var info = document.getElementById("pvMarkInfo");
+      if (info) {
+        var lo = player.in;
+        var hi = player.out;
+        if (lo >= 0 && hi >= 0 && hi < lo) { var swp = lo; lo = hi; hi = swp; }
+        info.textContent = (lo >= 0 && hi > lo)
+          ? ("المقطع: " + fmtTime(lo) + " → " + fmtTime(hi))
+          : "بدون marks — كامل الملف";
+      }
+    }
+    player.update = updateUi;
+
+    function makeDragGhost() {
+      var g = document.createElement("div");
+      g.className = "pv-drag-ghost";
+      if (it.kind === "image") {
+        var im = document.createElement("img");
+        im.src = url;
+        g.appendChild(im);
+      } else {
+        g.textContent = (it.kind === "video" ? "🎬" : (it.kind === "audio" ? "🎵" : "📄"));
+      }
+      document.body.appendChild(g);
+      return g;
+    }
+
+    var dragEl = document.getElementById("pvDrag");
+    if (dragEl && it.path) {
+      dragEl.addEventListener("dragstart", function (e) {
+        try {
+          var payload = (player && player.it === it && player.trimPath) ? player.trimPath : it.path;
+          e.dataTransfer.setData("com.adobe.cep.dnd.file.0", payload);
+          e.dataTransfer.setData("text/plain", payload);
+          e.dataTransfer.effectAllowed = "copy";
+          var gi = (player && player.it === it) ? player.in : -1;
+          var go = (player && player.it === it) ? player.out : -1;
+          if (gi >= 0 && go > gi) {
+            es('AFP_applyMarks("' + encodeURIComponent(it.path) + '",' +
+               gi + "," + go + ")");
+          }
+          var ghost = makeDragGhost();
+          try { e.dataTransfer.setDragImage(ghost, 36, 24); } catch (eImg) {}
+          setTimeout(function () {
+            if (ghost.parentNode) { ghost.parentNode.removeChild(ghost); }
+          }, 200);
+          log("اسحب وسيب في التايم لاين — المقطع المحدد هيترسم");
+        } catch (err) {
+          log("السحب مش متاح: " + err);
+        }
+      });
+    }
+
+    var play = document.getElementById("pvPlay");
+    if (play && player.media) {
+      play.addEventListener("click", function () {
+        if (player.media.paused) { player.media.play(); play.textContent = "⏸"; }
+        else { player.media.pause(); play.textContent = "▶"; }
+      });
+    }
+    if (player.media) {
+      player.media.addEventListener("timeupdate", updateUi);
+      player.media.addEventListener("loadedmetadata", updateUi);
+    }
+    if (player.range) {
+      player.range.addEventListener("input", function () {
+        if (player.media) { player.media.currentTime = parseFloat(player.range.value); }
+        updateUi();
+      });
+    }
+    var prev = document.getElementById("pvPrev");
+    if (prev) {
+      prev.addEventListener("click", function () {
+        if (player.media) { player.media.currentTime = Math.max(0, now() - 1 / fps()); }
+        updateUi();
+      });
+    }
+    var next = document.getElementById("pvNext");
+    if (next) {
+      next.addEventListener("click", function () {
+        if (player.media) { player.media.currentTime = Math.min(duration(), now() + 1 / fps()); }
+        updateUi();
+      });
+    }
+    function maybePrepareTrim() {
+      var gen = ++trimGen;
+      player.trimPath = "";
+      if (player.in >= 0 && player.out > player.in && it.path) {
+        log("جاري تجهيز المقطع من " + fmtTime(player.in) + " لـ " + fmtTime(player.out) + "…");
+        prepareTrim(it, player.in, player.out, function (p) {
+          if (gen !== trimGen) { return; }
+          if (p) {
+            player.trimPath = p;
+            log("المقطع الجديد جاهز («" + fmtTime(player.in) + "→" + fmtTime(player.out) + "») — اسحبه ✔");
+          } else {
+            log("مش قادر أجهز ملف مقصوص — السحب هياخد الملف كامل");
+          }
+        });
+      }
+    }
+    document.getElementById("pvIn").addEventListener("click", function () {
+      player.in = now();
+      if (player.out >= 0 && player.out < player.in) { player.out = -1; }
+      updateUi();
+      maybePrepareTrim();
+    });
+    document.getElementById("pvOut").addEventListener("click", function () {
+      player.out = now();
+      if (player.in < 0 || player.out <= player.in) { player.in = -1; }
+      updateUi();
+      maybePrepareTrim();
+    });
+    document.getElementById("pvClear").addEventListener("click", function () {
+      player.in = -1; player.out = -1; player.trimPath = ""; updateUi();
+    });
+    document.getElementById("pvInsert").addEventListener("click", function () {
+      var inSec = player.in;
+      var outSec = player.out;
+      if (inSec >= 0 && outSec >= 0 && outSec < inSec) {
+        var sw = inSec; inSec = outSec; outSec = sw;
+      }
+      if (it.kind === "image") { inSec = 0; outSec = 5; }
+      var script = 'AFP_insertMedia("' + encodeURIComponent(it.path) + '","' + it.kind +
+                   '",' + inSec + "," + outSec + ")";
+      es(script, function (res) {
+        if (!res || res.indexOf("OK|") !== 0) {
+          log("مش ممكن الإدراج: " + (res || "مفيش رد"));
+          return;
+        }
+        var msg = "اتضاف للتايم لاين ✔ — " + res.substring(3);
+        if (inSec >= 0 && outSec > inSec) { msg += " · " + fmtTime(inSec) + "→" + fmtTime(outSec); }
+        log(msg);
+      });
+    });
+    updateUi();
+
+    if (isVideo && it.path) {
+      es('AFP_getFps("' + encodeURIComponent(it.path) + '")', function (r) {
+        var f = parseFloat(r);
+        var fpsEl = document.getElementById("pvFps");
+        var hint = document.getElementById("pvFpsHint");
+        if (fpsEl && isFinite(f) && f > 0) { fpsEl.value = String(f); }
+        if (hint) {
+          hint.textContent = (isFinite(f) && f > 0 ? "FPS " + f + " ✓" : "FPS 30");
+        }
+      });
+    }
+  }
+
+  function crumbsHtml() {
+    var html = '<div class="crumbs"><button class="crumb' +
+      (browsePath.length === 0 ? " active" : "") + '" data-crumb="-1">الجذر</button>';
+    for (var i = 0; i < browsePath.length; i++) {
+      html += '<button class="crumb' + (i === browsePath.length - 1 ? " active" : "") +
+              '" data-crumb="' + i + '">' + esc(browsePath[i]) + '</button>';
+    }
+    return html + '</div>';
+  }
+
+  function renderBrowse(res) {
+    if (!res || res.indexOf("ERR:") === 0) {
+      browseList.innerHTML = '<div class="sub">مش قادر أقرأ الفولدر.</div>';
+      return;
+    }
+    var parts = res.split(SEP);
+    browseItems = [];
+    var foldersHtml = "";
+    var filesHtml = "";
+    var folderCount = 0;
+    var fileCount = 0;
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) { continue; }
+      var f = parts[i].split(FIELD);
+      var nm = f[0];
+      try { nm = decodeURIComponent(nm); } catch (e) {}
+      var typ = f[1] || "file";
+      var dur = parseFloat(f[2]);
+      var ext = f[3] || "";
+      var path = f[4] ? decodeURIComponent(f[4]) : "";
+      var kind = f[5] || "other";
+      browseItems.push({ name: nm, type: typ, dur: isNaN(dur) ? -1 : dur,
+                         ext: ext, path: path, kind: kind });
+      if (typ === "folder") {
+        folderCount++;
+        foldersHtml += '<div class="frow brow-row" data-folder-go="' + i + '">' +
+          '<span class="folder-icon">📁</span>' +
+          '<span class="fbody"><span class="fname">' + esc(nm) + '</span>' +
+          '<span class="fmeta">فولدر — اضغط للدخول</span></span></div>';
+      } else {
+        fileCount++;
+        var meta = kindBadge(kind) + (isNaN(dur) ? "" : " · " + Math.round(dur) + "ث") +
+                   (ext ? " · " + esc(ext.toUpperCase()) : "");
+        filesHtml += '<div class="frow brow-row" data-file="' + i + '">' +
+          thumbHtml(path, kind) +
+          '<span class="fbody"><span class="fname">' + esc(nm) + '</span>' +
+          '<span class="fmeta">' + meta + '</span></span></div>';
+      }
+    }
+    browseList.innerHTML = crumbsHtml() + foldersHtml + filesHtml;
+    if (!folderCount && !fileCount) {
+      browseList.innerHTML += '<div class="sub">الفولدر فاضي.</div>';
+    }
+    log("المسار: " + (browsePath.join("/") || "الجذر") + " · " +
+        folderCount + " فولدر · " + fileCount + " ملف");
+  }
+
+  var lastBrowsePath = "";
+  function showBrowseFiles() {
+    var key = browsePath.join("/");
+    if (key !== lastBrowsePath) {
+      browsePreview.innerHTML = "";
+      lastBrowsePath = key;
+    }
+    es('AFP_browseFolder("' + safeScriptName(key) + '")', renderBrowse);
+  }
+
+  browseList.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t.classList && t.classList.contains("crumb")) {
+      var ci = parseInt(t.getAttribute("data-crumb"), 10);
+      browsePath = ci < 0 ? [] : browsePath.slice(0, ci + 1);
+      showBrowseFiles();
+      return;
+    }
+    var row = t;
+    while (row && (!row.classList || !row.classList.contains("brow-row"))) {
+      row = row.parentNode;
+    }
+    if (!row) { return; }
+    var fi = row.getAttribute("data-file");
+    var fo = row.getAttribute("data-folder-go");
+    if (fi !== null && fi !== undefined) { previewItem(parseInt(fi, 10)); }
+    else if (fo !== null && fo !== undefined) {
+      var it = browseItems[parseInt(fo, 10)];
+      if (it) { browsePath.push(it.name); showBrowseFiles(); }
+    }
+  });
+
+  browseSelect.addEventListener("change", function () {
+    browsePath = [browseSelect.value];
+    showBrowseFiles();
+  });
+
+  /* ---------- زرار فولدر جديد (Pop-up) ---------- */
+  function safeScriptName(s) {
+    return String(s || "").replace(/["\\]/g, "").replace(/[\u0001\u0002]/g, "");
+  }
+
+  document.getElementById("newFolderBtn").addEventListener("click", function () {
+    el("newFolderName").value = "";
+    showOverlay(el("newFolderOverlay"));
+    el("newFolderName").focus();
+  });
+  document.getElementById("newFolderCancel").addEventListener("click", function () {
+    hideOverlay(el("newFolderOverlay"));
+  });
+  document.getElementById("newFolderCreate").addEventListener("click", function () {
+    var name = safeScriptName((el("newFolderName").value || "").trim());
+    if (!name) { log("اكتب اسم الفولدر الأول."); return; }
+    hideOverlay(el("newFolderOverlay"));
+    es('AFP_createBins("' + name + '")', function (res) {
+      if (!res || res.indexOf("OK:") !== 0) { log("حصلت مشكلة: " + res); return; }
+      log("اتعمل الفولدر «" + name + "» ✔ — تقدر تختاره من فولدرات المشروع");
+      pollFolders();
+    });
+  });
+
+  /* ---------- ابدأ ---------- */
+  setTimeout(function () { es("AFP_projectInfo()", handleInfo); }, 800);
+  setTimeout(pollFolders, 1000);
+  setInterval(function () { es("AFP_projectInfo()", handleInfo); }, POLL_MS);
+  setInterval(pollFolders, 2000);
+})();

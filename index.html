@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gika Auto_Folder — Premiere Pro Panel</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --primary:#5ADBBC; --on-primary:#00382D; --primary-container:#2BB89A;
+    --secondary:#F5BD64; --on-secondary:#432C00;
+    --bg:#111416; --surface:#111416; --lowest:#0C0F11; --low:#191C1E;
+    --surface-container:#1D2022; --high:#272A2C; --highest:#323537;
+    --text:#E1E2E5; --variant:#BBCAC3; --outline:#86948E; --outline-variant:#3D4A45;
+    --gap:8px;
+  }
+  * { box-sizing: border-box; }
+  [hidden], .hidden { display: none !important; }
+  ::-webkit-scrollbar { width:6px; height:6px; }
+  ::-webkit-scrollbar-track { background:#0C0F11; }
+  ::-webkit-scrollbar-thumb { background:#323537; border-radius:2px; }
+  body {
+    margin:0; padding:12px; background:var(--bg); color:var(--text);
+    font-family:"Segoe UI",Tahoma,Arial,sans-serif; font-size:12px;
+  }
+  .shell { width:100%; max-width:430px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:8px; padding-bottom:8px; border-bottom:1px solid var(--outline-variant); }
+  .head-row { display:flex; align-items:center; gap:8px; min-width:0; }
+  .logo { width:32px; height:32px; border-radius:4px; background:var(--high); border:1px solid var(--outline-variant); display:flex; align-items:center; justify-content:center; flex:none; font-size:17px; }
+  .brand { min-width:0; }
+  h1 { font-size:16px; margin:0; font-weight:700; }
+  .badge { font-family:Consolas,monospace; font-size:10px; color:var(--primary); background:var(--lowest); border:1px solid var(--outline-variant); padding:1px 5px; border-radius:2px; }
+  .sub { color:var(--variant); font-size:11px; margin:2px 0 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .icon-btn { width:32px; height:32px; flex:none; border-radius:4px; background:var(--high); color:var(--variant); border:1px solid var(--outline-variant); cursor:pointer; font-size:15px; }
+  .icon-btn:hover { background:var(--highest); color:var(--text); }
+  .refresh-btn {
+    width:34px; height:34px; padding:0; background:var(--lowest);
+    color:var(--primary); border-color:rgba(90,219,188,.4);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .refresh-btn:hover {
+    background:rgba(90,219,188,.14); color:var(--primary); border-color:var(--primary);
+  }
+  .refresh-ic { display:inline-block; font-size:19px; line-height:1; }
+  .refresh-btn.busy .refresh-ic { animation:spin .7s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; background:var(--lowest); border:1px solid var(--outline-variant); border-radius:4px; }
+  .tab { padding:6px; border-radius:2px; background:transparent; color:var(--variant); border:1px solid transparent; cursor:pointer; font-size:12px; font-weight:600; }
+  .tab.active { background:var(--high); color:var(--primary); border-color:var(--outline-variant); }
+  .card { background:var(--surface-container); border:1px solid var(--outline-variant); border-radius:4px; padding:12px; display:flex; flex-direction:column; gap:8px; }
+  .card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .card h2 { font-size:13px; margin:0; font-weight:600; }
+  .mono { font-family:Consolas,monospace; font-size:10px; color:var(--variant); }
+  .mono.pri { color:var(--primary); }
+  .status-row { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .dot { width:8px; height:8px; border-radius:2px; background:var(--primary); flex:none; }
+  #status { font-size:11.5px; color:var(--text); min-width:0; }
+  #status.ok { color:var(--primary); }
+  #status.err { color:#FFB4AB; }
+  .sep { border-top:1px solid var(--outline-variant); padding-top:8px; }
+  .switch-row { display:flex; align-items:center; justify-content:space-between; gap:8px; cursor:pointer; }
+  .switch-row span.txt { color:var(--variant); font-size:11px; }
+  .switch {
+    width:58px; height:26px; border-radius:999px; background:var(--lowest);
+    border:1px solid var(--outline-variant); display:flex; align-items:center;
+    justify-content:flex-start; padding:3px; flex:none; transition:.15s;
+  }
+  .switch input { position:absolute; opacity:0; width:0; height:0; }
+  .thumb { width:18px; height:18px; border-radius:50%; background:var(--outline); transition:.15s; }
+  .switch.on { justify-content:flex-end; background:rgba(90,219,188,.2); border-color:var(--primary); }
+  .switch.on .thumb { background:var(--primary); }
+  .switch:hover { border-color:var(--primary); }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  button { font-family:inherit; cursor:pointer; border-radius:4px; padding:8px 10px; font-size:12px; font-weight:600; border:1px solid var(--outline-variant); background:var(--high); color:var(--text); }
+  button:hover { background:var(--highest); }
+  .btn-primary { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+  .btn-primary:hover { background:var(--primary-container); color:var(--on-primary); }
+  .btn-ghost { background:var(--lowest); color:var(--primary); border-color:rgba(90,219,188,.5); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  .folder-list { display:flex; flex-direction:column; background:var(--lowest); border:1px solid var(--outline-variant); border-radius:2px; }
+  .folder-item { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 8px; border-bottom:1px solid var(--outline-variant); cursor:pointer; }
+  .folder-item:last-child { border-bottom:0; }
+  .folder-item:hover { background:var(--low); }
+  .folder-item .nm { font-family:Consolas,monospace; font-size:11px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; }
+  .folder-item .cnt { font-family:Consolas,monospace; font-size:10px; color:var(--variant); }
+  .folder-item .ic { color:var(--secondary); flex:none; font-size:14px; }
+  #browseFolderSelect { width:100%; background:var(--lowest); color:var(--text); border:1px solid var(--outline-variant); border-radius:4px; padding:7px; font-family:Consolas,monospace; font-size:11px; direction:ltr; }
+  .brow-file { display:flex; align-items:center; gap:8px; padding:6px; background:var(--high); border:1px solid var(--outline-variant); border-radius:4px; cursor:pointer; }
+  .brow-file:hover { background:var(--highest); }
+  .brow-file.sel { border-color:var(--primary); }
+  .pv-thumb { width:46px; height:34px; flex:none; border-radius:3px; object-fit:cover; background:#000; border:1px solid var(--outline-variant); }
+  .pv-thumb.icon { display:flex; align-items:center; justify-content:center; font-size:16px; color:var(--primary); }
+  .brow-meta { min-width:0; flex:1; }
+  .brow-name { font-family:Consolas,monospace; font-size:11px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; }
+  .brow-info { font-family:Consolas,monospace; font-size:9.5px; color:var(--variant); margin-top:2px; }
+  .kind-badge { font-family:Consolas,monospace; font-size:9px; padding:2px 5px; border-radius:2px; background:var(--highest); color:var(--variant); flex:none; }
+  .kind-badge.video { color:#9DB4FF; background:rgba(108,140,255,.18); }
+  .kind-badge.audio { color:#6DDBB4; background:rgba(67,197,158,.18); }
+  .kind-badge.image { color:#E8C47A; background:rgba(226,179,74,.18); }
+  .crumbs { display:flex; flex-wrap:wrap; gap:4px; }
+  .crumb { background:var(--high); color:var(--variant); font-size:10px; padding:3px 8px; border-radius:999px; }
+  .crumb.active { background:var(--primary); color:var(--on-primary); }
+  .frow { display:flex; gap:8px; align-items:center; padding:7px; background:var(--low); border:1px solid var(--outline-variant); border-radius:4px; margin-bottom:5px; cursor:pointer; }
+  .frow:hover { background:var(--high); }
+  .frow.picked { border-color:var(--primary); background:rgba(90,219,188,.08); }
+  .fext { flex:none; min-width:38px; text-align:center; font-family:Consolas,monospace; font-size:9px; color:var(--primary); background:rgba(90,219,188,.12); border-radius:3px; padding:3px; }
+  .fbody { flex:1; min-width:0; }
+  .fname { display:block; font-family:Consolas,monospace; font-size:11px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; }
+  .fmeta { display:block; font-size:9.5px; color:var(--variant); margin-top:2px; }
+  .folder-icon { flex:none; width:22px; text-align:center; color:var(--secondary); font-size:14px; }
+  .pv-card { background:var(--lowest); border:1px solid var(--outline-variant); border-radius:4px; overflow:hidden; margin-top:8px; }
+  .pv-head { display:flex; align-items:center; gap:8px; padding:8px; border-bottom:1px solid var(--outline-variant); background:var(--low); }
+  .pv-name { flex:1; min-width:0; font-family:Consolas,monospace; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; direction:ltr; }
+  .pv-stage {
+    width:100%; cursor:grab;
+    background-color:#141719;
+    background-image:linear-gradient(45deg,#1c2024 25%,transparent 25%),
+                     linear-gradient(-45deg,#1c2024 25%,transparent 25%),
+                     linear-gradient(45deg,transparent 75%,#1c2024 75%),
+                     linear-gradient(-45deg,transparent 75%,#1c2024 75%);
+    background-size:16px 16px; background-position:0 0,0 8px,8px -8px,-8px 0;
+  }
+  .pv-stage:active { cursor:grabbing; }
+  .pv-stage[draggable="true"]:hover { outline:1px solid var(--primary); outline-offset:-1px; }
+  .pv-stage video { width:100%; max-height:240px; display:block; background:#000; }
+  .pv-stage img {
+    max-width:100%; max-height:240px; display:block; margin:auto;
+    object-fit:contain; border-radius:3px; box-shadow:0 6px 18px rgba(0,0,0,.55);
+  }
+  .pv-drag-ghost {
+    position:fixed; left:-9999px; top:-9999px; width:72px; height:48px;
+    border-radius:4px; overflow:hidden; background:var(--high);
+    border:1px solid var(--primary); display:flex; align-items:center;
+    justify-content:center; color:var(--primary); font-size:20px;
+  }
+  .pv-drag-ghost img { width:100%; height:100%; object-fit:cover; }
+  .pv-drag-hint { font-size:9.5px; color:var(--primary); }
+  .pv-art { height:140px; display:flex; align-items:center; justify-content:center; font-size:42px; color:var(--primary); }
+  .pv-controls { padding:8px; background:var(--low); border-top:1px solid var(--outline-variant); direction:ltr; }
+  .pv-row { display:flex; align-items:center; gap:6px; margin-top:6px; }
+  .pv-btn { background:var(--high); color:var(--text); border:1px solid var(--outline-variant); border-radius:2px; padding:5px 7px; font-size:10px; font-family:Consolas,monospace; }
+  .pv-btn.mark-in { color:var(--secondary); border-color:rgba(245,189,100,.5); }
+  .pv-btn.mark-out { color:var(--primary); border-color:rgba(90,219,188,.5); }
+  .pv-btn.insert { background:var(--primary); color:var(--on-primary); flex:1; border-color:var(--primary); }
+  .pv-tc { font-family:Consolas,monospace; font-size:10px; color:var(--text); }
+  .pv-fps { width:42px; background:var(--lowest); color:var(--text); border:1px solid var(--outline-variant); border-radius:3px; padding:4px; font-size:10px; text-align:center; }
+  .pv-track-wrap { position:relative; }
+  .pv-marks { position:absolute; inset:0; pointer-events:none; }
+  .pv-mark-in { position:absolute; top:0; bottom:0; background:rgba(245,189,100,.35); }
+  .pv-mark-out { position:absolute; top:0; bottom:0; background:rgba(90,219,188,.28); }
+  .pv-range { width:100%; accent-color:var(--primary); margin:0; }
+  .pv-mark-info { font-size:9.5px; color:#8AB4F8; }
+  .footer { background:var(--lowest); border:1px solid var(--outline-variant); border-radius:4px; padding:8px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #log { font-family:Consolas,monospace; font-size:10px; color:var(--variant); white-space:pre-wrap; min-height:14px; }
+  .overlay {
+    position:fixed; inset:0; background:rgba(12,15,17,.85);
+    display:flex; align-items:center; justify-content:center; padding:12px; z-index:20;
+  }
+  .modal {
+    width:100%; max-width:400px; max-height:92vh;
+    background:var(--surface-container); border:1px solid var(--outline-variant);
+    border-radius:4px; overflow:hidden; display:flex; flex-direction:column;
+  }
+  .modal-head {
+    display:flex; align-items:center; justify-content:space-between; gap:8px;
+    padding:10px 12px; border-bottom:1px solid var(--outline-variant);
+    background:var(--low); flex:none;
+  }
+  .modal-body { padding:12px; display:flex; flex-direction:column; gap:8px; overflow:auto; }
+  .modal-foot {
+    display:flex; gap:8px; padding:10px 12px;
+    border-top:1px solid var(--outline-variant); background:var(--low); flex:none;
+  }
+  .modal-foot button { flex:1; }
+  .modal input[type=text] { width:100%; background:var(--lowest); color:var(--text); border:1px solid var(--outline-variant); border-radius:4px; padding:8px; font-family:inherit; font-size:12px; }
+  .a-link { color:var(--primary); cursor:pointer; font-size:10px; text-decoration:underline; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { font-family:Consolas,monospace; font-size:10px; padding:3px 7px; border-radius:999px; background:var(--high); color:var(--variant); }
+  .chip.audio { background:rgba(67,197,158,.15); color:#6DDBB4; }
+  .chip.video { background:rgba(108,140,255,.15); color:#9DB4FF; }
+  .step { font-size:10px; padding:3px 8px; border-radius:999px; background:var(--high); color:var(--variant); }
+  .step.active { background:var(--primary); color:var(--on-primary); }
+  .step.done { background:#33453F; color:#7FD8B8; }
+  #folderGrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; padding:12px; overflow:auto; max-height:60vh; }
+  .fcard { display:flex; gap:8px; align-items:center; padding:8px; background:var(--low); border:1px solid var(--outline-variant); border-radius:4px; cursor:pointer; }
+  .fcard.picked { border-color:var(--primary); background:rgba(90,219,188,.08); }
+  .fcard input[type=checkbox] { accent-color:var(--primary); flex:none; }
+  .fnum { flex:none; width:22px; height:22px; border-radius:3px; background:var(--high); color:var(--variant); font-size:10px; display:flex; align-items:center; justify-content:center; }
+  .fcard.picked .fnum { background:rgba(90,219,188,.2); color:var(--primary); }
+  .finfo { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .fname2 { font-size:11px; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .fhint { font-size:9px; color:var(--variant); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #pickList { padding:0 12px 8px; overflow-y:auto; flex:1; min-height:80px; }
+  #pickOverlay .modal > div:not(#pickList) { flex:none; }
+  .empty { color:var(--variant); font-size:11px; text-align:center; padding:20px 0; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <div class="head">
+    <div class="head-row">
+      <div class="logo">📁</div>
+      <div class="brand">
+        <div style="display:flex;align-items:center;gap:5px;">
+          <h1 dir="ltr">Gika Auto_Folder</h1><span class="badge">CEP</span>
+        </div>
+        <p class="sub">تنظيم فولدرات (Bins) المشروع داخل Premiere Pro</p>
+      </div>
+    </div>
+    <button class="icon-btn refresh-btn" id="refreshPanelBtn" title="تحديث حالة المشروع"><span class="refresh-ic">↻</span></button>
+  </div>
+
+  <div class="tabs">
+    <button id="tabMain" class="tab active" type="button">⚙ الرئيسية</button>
+    <button id="tabBrowse" class="tab" type="button">🖼 تصفح فولدر</button>
+  </div>
+
+  <main id="mainTab">
+    <section class="card">
+      <div class="status-row">
+        <div class="head-row"><span class="dot"></span><div id="status" class="ok">جاري الاتصال بالبريمير…</div></div>
+        <span class="mono pri">ONLINE</span>
+      </div>
+      <div class="sep">
+        <div class="switch-row">
+          <span class="txt">اسألني تلقائياً عند فتح مشروع جديد فارغ</span>
+          <span class="mono pri" id="autoAskState">مفعّل</span>
+          <button type="button" class="switch on" id="autoAskSwitch" aria-label="تبديل السؤال التلقائي"><span class="thumb" id="autoAskThumb"></span></button>
+        </div>
+        <input type="checkbox" id="autoAsk" checked hidden>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>التنفيذ السريع</h2><span class="mono">توزيع تلقائي دون أسئلة</span></div>
+      <div class="grid2">
+        <button class="btn-primary" id="createNow" type="button">📁 إنشاء الفولدرات</button>
+        <button id="sortFiles" type="button">✨ ترتيب تلقائي</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>اختيار الملفات يدوياً</h2><span class="mono">MANUAL BINS</span></div>
+      <div class="grid2">
+        <button id="pickSourceBtn" type="button">🎬 ملفات Source</button>
+        <button id="pickVoBtn" type="button">🎙 ملفات VoiceOver</button>
+        <button id="pickTransitionBtn" type="button">⇄ ملفات Transition</button>
+        <button class="btn-ghost" id="newFolderBtn" type="button">＋ فولدر جديد</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div style="display:flex;gap:6px;align-items:center;"><h2>فولدرات المشروع</h2><span class="mono">(مزامنة تلقائية)</span></div>
+        <span class="mono pri" id="binsCount">0 BINS</span>
+      </div>
+      <div class="folder-list" id="projectFolders"></div>
+    </section>
+  </main>
+
+  <section id="browseTab" hidden>
+    <div class="card">
+      <div class="card-head"><h2>اختار فولدر للمعاينة</h2><span class="mono">BIN BROWSER</span></div>
+      <select id="browseFolderSelect"></select>
+      <div class="crumbs" id="browseCrumbs"></div>
+      <div id="browseFileList" style="display:flex;flex-direction:column;gap:6px;"></div>
+      <div id="browsePreview"></div>
+    </div>
+  </section>
+
+  <div class="footer">
+    <div style="min-width:0;"><div id="log">[جاهز] —</div></div>
+    <span class="mono">LOG</span>
+  </div>
+</div>
+
+<div class="overlay hidden" id="newFolderOverlay">
+  <div class="modal">
+    <div class="modal-head"><div style="display:flex;gap:8px;align-items:center;"><span>📁</span><h2>فولدر جديد</h2></div><button class="icon-btn" id="newFolderCloseX" type="button">✕</button></div>
+    <div class="modal-body"><p class="mono">يتم إنشاؤه مباشرة في جذر المشروع المفتوح.</p><input id="newFolderName" type="text" placeholder="اكتب اسم الفولدر…"></div>
+    <div class="modal-foot"><button id="newFolderCancel" class="secondary" type="button">إلغاء</button><button id="newFolderCreate" class="btn-primary" type="button">إنشاء</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="folderOverlay">
+  <div class="modal">
+    <div class="modal-head"><div style="display:flex;gap:8px;align-items:center;"><span>▦</span><div><h2>فولدرات المشروع</h2><p class="mono">اختار الفولدرات المطلوب إنشاؤها</p></div></div></div>
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--outline-variant);">
+      <span class="mono"><span id="folderCount">0</span> BINS · <span id="folderSelected">0</span> SELECTED</span>
+      <div style="display:flex;gap:8px;"><a class="a-link" id="folderAll">تحديد الكل</a><a class="a-link" id="folderNone">إلغاء الكل</a></div>
+    </div>
+    <div id="folderGrid"></div>
+    <div class="modal-foot"><button id="folderCancel" type="button">إلغاء</button><button id="folderApply" class="btn-primary" type="button">إنشاء الفولدرات</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="askOverlay">
+  <div class="modal">
+    <div class="modal-head" style="justify-content:flex-start;"><span>✨</span><div><h2>ترتيب ملفات المشروع</h2><p class="mono">فحص سريع لنوع الملفات الموجودة</p></div></div>
+    <div class="modal-body">
+      <p>هل فيه ملفات لازم تروح <b>Source</b> أو <b>VoiceOver</b>؟</p>
+      <div class="chips" id="scanChips"></div>
+      <p class="mono">لو اخترت «وزّع تلقائي» هيتم الفرز حسب النوع والمدة مباشرة.</p>
+    </div>
+    <div class="modal-foot"><button id="askCancel" type="button">إلغاء</button><button id="askNo" type="button">وزّع تلقائي</button><button id="askYes" class="btn-primary" type="button">هختار بنفسي</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden mode-source" id="pickOverlay">
+  <div class="modal">
+    <div class="modal-head" style="justify-content:flex-start;flex-direction:column;align-items:stretch;gap:8px;">
+      <div style="display:flex;gap:8px;align-items:center;"><span id="pickIcon" style="font-size:18px;">◈</span><div><h2 id="pickTitle">ملفات Source</h2><p class="mono" id="pickSub"></p></div></div>
+      <div id="steps" style="display:flex;gap:6px;"></div>
+    </div>
+    <div style="display:flex;gap:8px;padding:8px 12px 0;">
+      <input id="pickSearch" type="text" placeholder="ابحث عن ملف…" autocomplete="off" style="flex:1;background:var(--lowest);color:var(--text);border:1px solid var(--outline-variant);border-radius:4px;padding:6px;font-family:inherit;font-size:11px;">
+      <a class="a-link" id="pickAll">الكل</a><a class="a-link" id="pickNone">إلغاء</a>
+    </div>
+    <div class="mono" style="padding:4px 12px;" dir="ltr"><span id="pickCount">0</span> FILES · <span id="pickSelected">0</span> SELECTED</div>
+    <div id="pickList"></div>
+    <div class="modal-foot"><button id="pickBack" type="button">إلغاء</button><button id="pickNext" class="btn-primary" type="button">تأكيد</button></div>
+  </div>
+</div>
+
+<script src="js/CSInterface.js"></script>
+<script src="js/config.js"></script>
+<script src="js/gika-online.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

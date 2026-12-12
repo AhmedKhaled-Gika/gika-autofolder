@@ -1,0 +1,170 @@
+/* Gika Auto_Folder — online license + auto update.
+   Runs only when Node.js is enabled in the CEP manifest. */
+(function () {
+  "use strict";
+  if (typeof require === "undefined") { return; }
+
+  var os = require("os");
+  var fs = require("fs");
+  var path = require("path");
+  var https = require("https");
+  var cfg = (typeof GIKA_CONFIG !== "undefined") ? GIKA_CONFIG : null;
+  if (!cfg) { return; }
+
+  function base() {
+    return "https://raw.githubusercontent.com/" + cfg.user + "/" + cfg.repo + "/" + cfg.branch + "/";
+  }
+
+  function machineId() {
+    try {
+      var mac = "";
+      var ifs = os.networkInterfaces();
+      for (var k in ifs) {
+        for (var i = 0; i < ifs[k].length; i++) {
+          var it = ifs[k][i];
+          if (!it.internal && it.mac && it.mac !== "00:00:00:00:00:00") { mac = it.mac; break; }
+        }
+        if (mac) { break; }
+      }
+      var raw = os.hostname() + "|" + mac;
+      var h = 0;
+      for (var j = 0; j < raw.length; j++) { h = ((h << 5) - h + raw.charCodeAt(j)) | 0; }
+      return Math.abs(h).toString(36);
+    } catch (e) { return "unknown"; }
+  }
+
+  var mid = machineId();
+
+  function httpGet(url, cb) {
+    try {
+      https.get(url, function (res) {
+        if (res.statusCode !== 200) { cb(""); res.resume(); return; }
+        var data = "";
+        res.setEncoding("utf8");
+        res.on("data", function (c) { data += c; });
+        res.on("end", function () { cb(data); });
+      }).on("error", function () { cb(""); });
+    } catch (e) { cb(""); }
+  }
+
+  function extensionDir() {
+    try {
+      var ext = window.__adobe_cep__ && window.__adobe_cep__.getSystemPath
+        ? decodeURI(window.__adobe_cep__.getSystemPath("extension")) : "";
+      if (ext) { return ext; }
+    } catch (e) {}
+    return "";
+  }
+
+  function logLine(msg) {
+    var el = document.getElementById("log");
+    if (el) { el.textContent = msg; }
+  }
+
+  /* ---------- license ---------- */
+  function showLicenseDialog() {
+    if (document.getElementById("licenseOverlay")) { return; }
+    var wrap = document.createElement("div");
+    wrap.id = "licenseOverlay";
+    wrap.className = "overlay";
+    wrap.style.zIndex = "60";
+    wrap.innerHTML =
+      '<div class="modal" style="max-width:380px;">' +
+        '<div class="modal-head"><div><h2 style="margin:0;font-size:14px;">تفعيل Gika Auto_Folder</h2>' +
+        '<p class="mono" style="margin:3px 0 0;">هذا الجهاز غير مرخّص</p></div></div>' +
+        '<div class="modal-body">' +
+          '<p class="mono" style="word-break:break-all;">معرّف الجهاز: <b id="licenseMachine">' + mid + '</b></p>' +
+          '<p class="mono">ابعث المعرّف لصاحب التول عشان يديك كود التفعيل.</p>' +
+          '<input id="licenseKey" type="text" placeholder="كود التفعيل…">' +
+          '<p class="mono" id="licenseMsg" style="color:#FFB4AB;"></p>' +
+        '</div>' +
+        '<div class="modal-foot"><button id="licenseApply" class="btn-primary" type="button">تفعيل</button></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    document.getElementById("licenseApply").addEventListener("click", function () {
+      var key = (document.getElementById("licenseKey").value || "").trim();
+      if (!key) { return; }
+      httpGet(base() + "licenses.json", function (txt) {
+        var ok = false;
+        try {
+          var list = JSON.parse(txt);
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].machine === mid && list[i].key === key) { ok = true; break; }
+          }
+        } catch (e) {}
+        if (ok) {
+          try { localStorage.setItem("gika_license_key", key); localStorage.setItem("gika_license_machine", mid); } catch (e2) {}
+          wrap.parentNode.removeChild(wrap);
+          logLine("تم التفعيل ✔");
+        } else {
+          document.getElementById("licenseMsg").textContent = "الكود غير صحيح لهذا الجهاز.";
+        }
+      });
+    });
+  }
+
+  function checkLicense() {
+    if (cfg.ownerMachine === mid) { return; }
+    var cachedKey = "";
+    var cachedMachine = "";
+    try {
+      cachedKey = localStorage.getItem("gika_license_key") || "";
+      cachedMachine = localStorage.getItem("gika_license_machine") || "";
+    } catch (e) {}
+    if (cachedKey && cachedMachine === mid) { return; }
+    httpGet(base() + "licenses.json", function (txt) {
+      var ok = false;
+      try {
+        var list = JSON.parse(txt);
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].machine === mid && list[i].key === cachedKey) { ok = true; break; }
+        }
+      } catch (e) {}
+      if (!ok) { showLicenseDialog(); }
+    });
+  }
+
+  /* ---------- auto update ---------- */
+  function updateFiles(remoteVersion, done) {
+    var dir = extensionDir();
+    if (!dir) { done("ما لقيتش مسار الإضافة"); return; }
+    var i = 0;
+    function next() {
+      if (i >= cfg.files.length) { done("OK"); return; }
+      var entry = cfg.files[i++];
+      var remote = (typeof entry === "string") ? entry : entry.from;
+      var rel = (typeof entry === "string") ? entry : entry.to;
+      httpGet(base() + remote, function (data) {
+        if (data) {
+          try {
+            var target = path.join(dir, rel.replace(/\//g, path.sep));
+            var parent = path.dirname(target);
+            if (!fs.existsSync(parent)) { fs.mkdirSync(parent, { recursive: true }); }
+            fs.writeFileSync(target, data, "utf8");
+          } catch (e) {}
+        }
+        next();
+      });
+    }
+    next();
+  }
+
+  function checkUpdate() {
+    httpGet(base() + "version.json", function (txt) {
+      var remote = "";
+      try { remote = JSON.parse(txt).version || ""; } catch (e) {}
+      if (!remote || remote === cfg.version) { return; }
+      logLine("فيه ابديت " + remote + " — جاري التحديث…");
+      updateFiles(remote, function (res) {
+        if (res === "OK") {
+          logLine("اتعمل ابديت " + remote + " — أعد فتح البريمير عشان يتحمّل.");
+        } else {
+          logLine("الابديت فشل: " + res);
+        }
+      });
+    });
+  }
+
+  window.GikaOnline = { machineId: mid };
+  setTimeout(function () { checkLicense(); checkUpdate(); }, 1200);
+})();
