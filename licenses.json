@@ -1,3 +1,4 @@
 [
-  { "machine": "vlemig", "key": "OWNER", "name": "Ahmed (owner)" }
+  { "machine": "vlemig", "key": "OWNER", "name": "Ahmed (owner)" },
+  { "machine": "3w7d52", "key": "GIKA-2026-TRIAL-001", "name": "Trial user" }
 ]
