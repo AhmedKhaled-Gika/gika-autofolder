@@ -1,5 +1,4 @@
-/* Gika Auto_Folder — online config.
-   CHANGE THE TWO LINES BELOW TO YOUR GITHUB USER / REPO. */
+/* Gika Auto_Folder — online config. */
 var GIKA_CONFIG = {
   version: "1.2.0",
   user: "AhmedKhaled-Gika",
@@ -7,6 +6,7 @@ var GIKA_CONFIG = {
   branch: "main",
   ownerMachine: "vlemig",
   files: [
+    { from: "licenses.json", to: "licenses.json" },
     { from: "index.html", to: "index.html" },
     { from: "main.js", to: "js/main.js" },
     { from: "config.js", to: "js/config.js" },
