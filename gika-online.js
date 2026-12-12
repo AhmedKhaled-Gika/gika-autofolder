@@ -149,22 +149,24 @@
     next();
   }
 
-  function checkUpdate() {
+  function checkUpdate(cb) {
+    function report(msg) { if (cb) { cb(msg); } else { logLine(msg); } }
     httpGet(base() + "version.json", function (txt) {
       var remote = "";
       try { remote = JSON.parse(txt).version || ""; } catch (e) {}
-      if (!remote || remote === cfg.version) { return; }
-      logLine("فيه ابديت " + remote + " — جاري التحديث…");
+      if (!remote) { report("ما لقيتش ملف الإصدار على GitHub."); return; }
+      if (remote === cfg.version) { report("التول محدّث — الإصدار " + cfg.version); return; }
+      report("فيه ابديت " + remote + " — جاري التحديث…");
       updateFiles(remote, function (res) {
         if (res === "OK") {
-          logLine("اتعمل ابديت " + remote + " — أعد فتح البريمير عشان يتحمّل.");
+          report("اتعمل ابديت " + remote + " — أعد فتح البريمير عشان يتحمّل.");
         } else {
-          logLine("الابديت فشل: " + res);
+          report("الابديت فشل: " + res);
         }
       });
     });
   }
 
-  window.GikaOnline = { machineId: mid };
+  window.GikaOnline = { machineId: mid, version: cfg.version, checkUpdate: checkUpdate };
   setTimeout(function () { checkLicense(); checkUpdate(); }, 1200);
 })();

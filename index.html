@@ -41,8 +41,14 @@
   .refresh-btn:hover {
     background:rgba(90,219,188,.14); color:var(--primary); border-color:var(--primary);
   }
+  .update-btn {
+    width:34px; height:34px; padding:0; background:var(--lowest);
+    color:var(--secondary); border-color:rgba(245,189,100,.4);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .update-btn:hover { background:rgba(245,189,100,.14); color:var(--secondary); border-color:var(--secondary); }
   .refresh-ic { display:inline-block; font-size:19px; line-height:1; }
-  .refresh-btn.busy .refresh-ic { animation:spin .7s linear infinite; }
+  .refresh-btn.busy .refresh-ic, .update-btn.busy .refresh-ic { animation:spin .7s linear infinite; }
   @keyframes spin { to { transform:rotate(360deg); } }
   .tabs { display:grid; grid-template-columns:1fr 1fr; gap:4px; padding:4px; background:var(--lowest); border:1px solid var(--outline-variant); border-radius:4px; }
   .tab { padding:6px; border-radius:2px; background:transparent; color:var(--variant); border:1px solid transparent; cursor:pointer; font-size:12px; font-weight:600; }
@@ -208,7 +214,10 @@
         <p class="sub">تنظيم فولدرات (Bins) المشروع داخل Premiere Pro</p>
       </div>
     </div>
-    <button class="icon-btn refresh-btn" id="refreshPanelBtn" title="تحديث حالة المشروع"><span class="refresh-ic">↻</span></button>
+    <div style="display:flex;gap:6px;">
+      <button class="icon-btn update-btn" id="checkUpdateBtn" title="بحث عن آخر تحديث للتول"><span class="refresh-ic">⇩</span></button>
+      <button class="icon-btn refresh-btn" id="refreshPanelBtn" title="تحديث حالة المشروع"><span class="refresh-ic">↻</span></button>
+    </div>
   </div>
 
   <div class="tabs">

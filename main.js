@@ -129,6 +129,21 @@
   autoAsk.addEventListener("change", syncAskSwitch);
   syncAskSwitch();
 
+  document.getElementById("checkUpdateBtn").addEventListener("click", function () {
+    var btn = this;
+    btn.classList.add("busy");
+    log("جاري البحث عن آخر تحديث للتول…");
+    if (!window.GikaOnline || !window.GikaOnline.checkUpdate) {
+      btn.classList.remove("busy");
+      log("نظام التحديث غير متاح في هذه النسخة.");
+      return;
+    }
+    window.GikaOnline.checkUpdate(function (msg) {
+      btn.classList.remove("busy");
+      log(msg);
+    });
+  });
+
   document.getElementById("refreshPanelBtn").addEventListener("click", function () {
     var btn = this;
     btn.classList.add("busy");
