@@ -426,18 +426,32 @@ function AFP_insertMedia(pathStr, kind, inSec, outSec) {
 
         var pos = 0;
         try { pos = seq.getPlayerPosition().seconds; } catch (e3) {}
-        var ok = false;
+
+        // Insert at the playhead (CTI), on a new upper track.
+        var tm = null;
+        try { tm = new Time(); tm.seconds = pos; } catch (eT) {}
+        var vIdx = -1;
+        var aIdx = -1;
         if (kind === "audio") {
-            if (seq.audioTracks && seq.audioTracks[0]) {
-                ok = seq.audioTracks[0].overwriteClip(item, String(pos));
-            }
+            aIdx = (seq.audioTracks && seq.audioTracks.numTracks) ? seq.audioTracks.numTracks : 1;
         } else {
-            if (seq.videoTracks && seq.videoTracks[0]) {
-                ok = seq.videoTracks[0].overwriteClip(item, String(pos));
-            }
+            vIdx = (seq.videoTracks && seq.videoTracks.numTracks) ? seq.videoTracks.numTracks : 1;
         }
-        if (ok !== false) {
-            try { seq.setPlayerPosition(String(pos + Math.max(0, outSec - inSec))); } catch (e4) {}
+        var ok = false;
+        try {
+            if (tm) { ok = seq.insertClip(item, tm, vIdx, aIdx); }
+            else {
+                ok = seq.insertClip(item, String(Math.round(pos * 254016000000)), vIdx, aIdx);
+            }
+        } catch (e5) {
+            var ticks = String(Math.round(pos * 254016000000));
+            try {
+                if (kind === "audio" && seq.audioTracks && seq.audioTracks[0]) {
+                    ok = seq.audioTracks[0].overwriteClip(item, ticks);
+                } else if (seq.videoTracks && seq.videoTracks[0]) {
+                    ok = seq.videoTracks[0].overwriteClip(item, ticks);
+                }
+            } catch (e6) {}
         }
         return ok !== false ? ("OK|" + item.name + "|" + pos) : "ERR:INSERTFAILED";
     } catch (e) {
