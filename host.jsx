@@ -426,34 +426,60 @@ function AFP_insertMedia(pathStr, kind, inSec, outSec) {
 
         var pos = 0;
         try { pos = seq.getPlayerPosition().seconds; } catch (e3) {}
-
-        // Insert at the playhead (CTI), on a new upper track.
+        var ticks = String(Math.round(pos * 254016000000));
         var tm = null;
         try { tm = new Time(); tm.seconds = pos; } catch (eT) {}
-        var vIdx = -1;
-        var aIdx = -1;
-        if (kind === "audio") {
-            aIdx = (seq.audioTracks && seq.audioTracks.numTracks) ? seq.audioTracks.numTracks : 1;
-        } else {
-            vIdx = (seq.videoTracks && seq.videoTracks.numTracks) ? seq.videoTracks.numTracks : 1;
-        }
+
+        var isAudio = (kind === "audio");
+        var tracks = isAudio ? seq.audioTracks : seq.videoTracks;
+        var count = (tracks && tracks.numTracks) ? tracks.numTracks : 1;
+        var method = "";
         var ok = false;
+
+        // 1) new upper track via Sequence.insertClip
         try {
-            if (tm) { ok = seq.insertClip(item, tm, vIdx, aIdx); }
-            else {
-                ok = seq.insertClip(item, String(Math.round(pos * 254016000000)), vIdx, aIdx);
+            if (tm) { ok = seq.insertClip(item, tm, isAudio ? -1 : count, isAudio ? count : -1); }
+            if (ok === false || ok === undefined) {
+                ok = seq.insertClip(item, ticks, isAudio ? -1 : count, isAudio ? count : -1);
             }
-        } catch (e5) {
-            var ticks = String(Math.round(pos * 254016000000));
+            if (ok !== false && ok !== undefined) { method = "new-track"; }
+        } catch (eA) {}
+
+        // 2) existing first track via Sequence.insertClip
+        if (!method) {
             try {
-                if (kind === "audio" && seq.audioTracks && seq.audioTracks[0]) {
-                    ok = seq.audioTracks[0].overwriteClip(item, ticks);
-                } else if (seq.videoTracks && seq.videoTracks[0]) {
-                    ok = seq.videoTracks[0].overwriteClip(item, ticks);
+                if (tm) { ok = seq.insertClip(item, tm, isAudio ? -1 : 0, isAudio ? 0 : -1); }
+                if (ok === false || ok === undefined) {
+                    ok = seq.insertClip(item, ticks, isAudio ? -1 : 0, isAudio ? 0 : -1);
                 }
-            } catch (e6) {}
+                if (ok !== false && ok !== undefined) { method = "track-0"; }
+            } catch (eB) {}
         }
-        return ok !== false ? ("OK|" + item.name + "|" + pos) : "ERR:INSERTFAILED";
+
+        // 3) Sequence.overwriteClip with ticks
+        if (!method) {
+            try {
+                ok = seq.overwriteClip(item, ticks, isAudio ? -1 : 0, isAudio ? 0 : -1);
+                if (ok !== false && ok !== undefined) { method = "seq-overwrite"; }
+            } catch (eC) {}
+        }
+
+        // 4) Track.overwriteClip with ticks (0-based and 1-based)
+        if (!method && tracks) {
+            var idxs = [0, 1];
+            for (var q = 0; q < idxs.length; q++) {
+                try {
+                    var tr = tracks[idxs[q]];
+                    if (tr && tr.overwriteClip) {
+                        ok = tr.overwriteClip(item, ticks);
+                        if (ok !== false && ok !== undefined) { method = "track-overwrite-" + idxs[q]; break; }
+                    }
+                } catch (eD) {}
+            }
+        }
+
+        if (!method) { return "ERR:INSERTFAILED"; }
+        return "OK|" + item.name + "|" + pos + "|" + method;
     } catch (e) {
         return "ERR:" + e;
     }
