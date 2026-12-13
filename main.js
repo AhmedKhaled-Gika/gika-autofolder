@@ -144,6 +144,14 @@
     });
   });
 
+  document.getElementById("transferLicenseBtn").addEventListener("click", function () {
+    if (!window.GikaOnline || !window.GikaOnline.transferLicense) {
+      log("نقل الترخيص غير متاح في هذه النسخة.");
+      return;
+    }
+    window.GikaOnline.transferLicense();
+  });
+
   document.getElementById("refreshPanelBtn").addEventListener("click", function () {
     var btn = this;
     btn.classList.add("busy");

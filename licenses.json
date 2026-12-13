@@ -1,5 +1,20 @@
 [
-  { "machine": "u1muum", "key": "OWNER", "name": "Ahmed (owner)" },
-  { "machine": "vlemig", "key": "OWNER", "name": "Ahmed (owner)" },
-  { "machine": "3w7d52", "key": "GIKA-2026-TRIAL-001", "name": "Trial user" }
+  {
+    "machine": "u1muum",
+    "key": "OWNER",
+    "name": "Ahmed (owner)"
+  },
+  {
+    "machine": "vlemig",
+    "key": "OWNER",
+    "name": "Ahmed (owner)"
+  },
+  {
+    "machine": "3w7d52",
+    "licenseId": "LIC-5FA86A8C",
+    "token": "GIKA.M3c3ZDUyfExJQy01RkE4NkE4Q3wwYTBlZTk1NjJlNTdlNzBjfDA.931a6a3ada83195cb2d5e5132d38d2e898f10716e1b3e896c5a7bc31469c4301",
+    "active": true,
+    "name": "Trial user",
+    "exp": 0
+  }
 ]

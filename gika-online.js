@@ -8,6 +8,9 @@
   var fs = require("fs");
   var path = require("path");
   var https = require("https");
+  var crypto = require("crypto");
+  var Buffer = require("buffer").Buffer;
+  var SECRET = ["GikaAutoFolder", "v1", "s3cr3t", "9f27c41a", "do-not-share"].join("::");
   var cfg = (typeof GIKA_CONFIG !== "undefined") ? GIKA_CONFIG : null;
   if (!cfg) { return; }
 
@@ -74,20 +77,167 @@
     } catch (e) { cb(""); }
   }
 
-  function localLicenses() {
-    try {
-      var dir = extensionDir();
-      if (!dir) { return []; }
-      var p = path.join(dir, "licenses.json");
-      if (fs.existsSync(p)) { return JSON.parse(fs.readFileSync(p, "utf8")); }
-    } catch (e) {}
-    return [];
+  /* ---------- offline signed license tokens ----------
+     Token: GIKA.<base64url(machine|nonce|exp)>.<hmac-sha256 hex>
+     Bound to one machine id; verified locally, no network needed. */
+  function b64urlDecode(s) {
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) { s += "="; }
+    return Buffer.from(s, "base64").toString("utf8");
   }
 
-  function fetchLicenses(cb) {
+  function b64urlEncode(str) {
+    return Buffer.from(str, "utf8").toString("base64")
+      .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  function signBody(body) {
+    return crypto.createHmac("sha256", SECRET).update(body).digest("hex");
+  }
+
+  function parseToken(token) {
+    try {
+      var parts = String(token || "").trim().split(".");
+      if (parts.length !== 3 || parts[0] !== "GIKA") { return null; }
+      var f = b64urlDecode(parts[1]).split("|");
+      if (f.length !== 4) { return null; }
+      return { machine: f[0], licenseId: f[1], nonce: f[2], exp: parseInt(f[3], 10) || 0, body: parts[1], sig: parts[2] };
+    } catch (e) { return null; }
+  }
+
+  function verifyToken(token) {
+    var p = parseToken(token);
+    if (!p) { return { ok: false, reason: "format" }; }
+    if (p.machine !== mid) { return { ok: false, reason: "machine" }; }
+    if (p.exp > 0 && Math.floor(Date.now() / 1000) > p.exp) { return { ok: false, reason: "expired" }; }
+    var a = Buffer.from(signBody(p.body), "hex");
+    var b = Buffer.from(p.sig, "hex");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { return { ok: false, reason: "sig" }; }
+    return { ok: true, exp: p.exp, licenseId: p.licenseId };
+  }
+
+  function createTransferCode(licenseId) {
+    var payload = licenseId + "|" + mid + "|" + Math.floor(Date.now() / 1000) + "|" +
+                  crypto.randomBytes(8).toString("hex");
+    var body = b64urlEncode(payload);
+    return "TRANSFER." + body + "." + signBody(body);
+  }
+
+  function licenseFile() {
+    return path.join(path.dirname(machineIdFile()), "license.txt");
+  }
+
+  function readStoredToken() {
+    try {
+      var p = licenseFile();
+      if (fs.existsSync(p)) { return String(fs.readFileSync(p, "utf8") || "").trim(); }
+    } catch (e) {}
+    return "";
+  }
+
+  function saveStoredToken(token) {
+    try {
+      var p = licenseFile();
+      var dir = path.dirname(p);
+      if (!fs.existsSync(dir)) { fs.mkdirSync(dir, { recursive: true }); }
+      fs.writeFileSync(p, String(token || "").trim(), "utf8");
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function clearStoredToken() {
+    try { fs.unlinkSync(licenseFile()); } catch (e) {}
+    try { localStorage.removeItem("gika_license_token"); } catch (e2) {}
+  }
+
+  function fetchRegistry(cb) {
     httpGet(base() + "licenses.json?x=" + Date.now(), function (txt) {
-      if (!txt) { cb(localLicenses()); return; }
-      try { cb(JSON.parse(txt)); } catch (e) { cb(localLicenses()); }
+      if (!txt) { cb(null); return; }
+      try { cb(JSON.parse(txt)); } catch (e) { cb(null); }
+    });
+  }
+
+  function showTransferDialog(code) {
+    if (document.getElementById("transferOverlay")) {
+      var ta0 = document.getElementById("transferCode");
+      if (ta0) { ta0.value = code; }
+      return;
+    }
+    var wrap = document.createElement("div");
+    wrap.id = "transferOverlay";
+    wrap.className = "overlay";
+    wrap.style.zIndex = "60";
+    wrap.innerHTML =
+      '<div class="modal" style="max-width:400px;">' +
+        '<div class="modal-head"><div><h2 style="margin:0;font-size:14px;">نقل الترخيص لجهاز تاني</h2>' +
+        '<p class="mono" style="margin:3px 0 0;">تم إلغاء التفعيل من هذا الجهاز</p></div></div>' +
+        '<div class="modal-body">' +
+          '<p class="mono">ابعث كود النقل ده لصاحب التول. هو هيديلك كود تفعيل جديد للجهاز التاني (نفس المفتاح، كود مختلف).</p>' +
+          '<textarea id="transferCode" rows="4" readonly style="font-family:Consolas,monospace;font-size:10px;word-break:break-all;">' + code + '</textarea>' +
+        '</div>' +
+        '<div class="modal-foot"><button id="transferClose" class="btn-primary" type="button">تمام</button></div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    document.getElementById("transferClose").addEventListener("click", function () {
+      if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
+    });
+  }
+
+  function requestTransfer(done) {
+    done = done || function () {};
+    if (cfg.ownerMachine === mid) {
+      logLine("جهاز المالك لا يحتاج نقل ترخيص.");
+      done(false);
+      return;
+    }
+    var stored = readStoredToken();
+    var ver = stored ? verifyToken(stored) : { ok: false };
+    if (!ver.ok) {
+      logLine("مفيش ترخيص مفعّل على الجهاز ده.");
+      showLicenseDialog();
+      done(false);
+      return;
+    }
+    logLine("جاري الاتصال بالنت لنقل الترخيص…");
+    fetchRegistry(function (list) {
+      if (!list) {
+        logLine("لازم تكون متوصل بالنت عشان تنقل الترخيص لجهاز تاني.");
+        done(false);
+        return;
+      }
+      var entry = null;
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].licenseId === ver.licenseId) { entry = list[i]; break; }
+      }
+      if (!entry || !entry.active || entry.machine !== mid) {
+        logLine("الترخيص مش نشط على الجهاز ده في السجل.");
+        done(false);
+        return;
+      }
+      var code = createTransferCode(ver.licenseId);
+      clearStoredToken();
+      showTransferDialog(code);
+      done(true);
+    });
+  }
+
+  function checkRegistryOnline() {
+    if (cfg.ownerMachine === mid) { return; }
+    var stored = readStoredToken();
+    if (!stored) { return; }
+    var ver = verifyToken(stored);
+    if (!ver.ok) { return; }
+    fetchRegistry(function (list) {
+      if (!list) { return; }
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].licenseId !== ver.licenseId) { continue; }
+        if (!list[i].active || list[i].machine !== mid) {
+          clearStoredToken();
+          logLine("الترخيص اتنقل لجهاز تاني.");
+          showLicenseDialog();
+        }
+        return;
+      }
     });
   }
 
@@ -119,7 +269,7 @@
         '<div class="modal-body">' +
           '<p class="mono" style="word-break:break-all;">معرّف الجهاز: <b id="licenseMachine">' + mid + '</b></p>' +
           '<p class="mono">ابعث المعرّف لصاحب التول عشان يديك كود التفعيل.</p>' +
-          '<input id="licenseKey" type="text" placeholder="كود التفعيل…">' +
+          '<textarea id="licenseKey" rows="3" placeholder="الصق كود التفعيل هنا…" style="font-family:Consolas,monospace;font-size:10px;word-break:break-all;"></textarea>' +
           '<p class="mono" id="licenseMsg" style="color:#FFB4AB;"></p>' +
         '</div>' +
         '<div class="modal-foot"><button id="licenseApply" class="btn-primary" type="button">تفعيل</button></div>' +
@@ -128,38 +278,34 @@
     document.getElementById("licenseApply").addEventListener("click", function () {
       var key = (document.getElementById("licenseKey").value || "").trim();
       if (!key) { return; }
-      fetchLicenses(function (list) {
-        var ok = false;
-        for (var i = 0; i < list.length; i++) {
-          if (list[i].machine === mid && list[i].key === key) { ok = true; break; }
-        }
-        if (ok) {
-          try { localStorage.setItem("gika_license_key", key); localStorage.setItem("gika_license_machine", mid); } catch (e2) {}
-          wrap.parentNode.removeChild(wrap);
-          logLine("تم التفعيل ✔");
-        } else {
-          document.getElementById("licenseMsg").textContent = "الكود غير صحيح لهذا الجهاز.";
-        }
-      });
+      var res = verifyToken(key);
+      if (res.ok) {
+        saveStoredToken(key);
+        try { localStorage.setItem("gika_license_token", key); } catch (e2) {}
+        if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); }
+        logLine("تم التفعيل ✔");
+      } else {
+        var msg = "الكود غير صحيح.";
+        if (res.reason === "machine") { msg = "الكود ده معمول لجهاز تاني."; }
+        if (res.reason === "expired") { msg = "الكود منتهي."; }
+        if (res.reason === "format") { msg = "الصق كود التفعيل الكامل."; }
+        document.getElementById("licenseMsg").textContent = msg;
+      }
     });
   }
 
   function checkLicense() {
     if (cfg.ownerMachine === mid) { return; }
-    var cachedKey = "";
-    var cachedMachine = "";
-    try {
-      cachedKey = localStorage.getItem("gika_license_key") || "";
-      cachedMachine = localStorage.getItem("gika_license_machine") || "";
-    } catch (e) {}
-    if (cachedKey && cachedMachine === mid) { return; }
-    fetchLicenses(function (list) {
-      var ok = false;
-      for (var i = 0; i < list.length; i++) {
-        if (list[i].machine === mid && list[i].key === cachedKey) { ok = true; break; }
-      }
-      if (!ok) { showLicenseDialog(); }
-    });
+    var stored = readStoredToken();
+    if (stored) {
+      if (verifyToken(stored).ok) { return; }
+    } else {
+      try {
+        var ls = localStorage.getItem("gika_license_token") || "";
+        if (ls && verifyToken(ls).ok) { saveStoredToken(ls); return; }
+      } catch (e) {}
+    }
+    showLicenseDialog();
   }
 
   /* ---------- auto update ---------- */
@@ -192,7 +338,7 @@
     httpGet(base() + "version.json", function (txt) {
       var remote = "";
       try { remote = JSON.parse(txt).version || ""; } catch (e) {}
-      if (!remote) { report("ما لقيتش ملف الإصدار على GitHub."); return; }
+      if (!remote) { if (cb) { report("ما لقيتش ملف الإصدار على GitHub."); } return; }
       if (remote === cfg.version) { report("التول محدّث — الإصدار " + cfg.version); return; }
       report("فيه ابديت " + remote + " — جاري التحديث…");
       updateFiles(remote, function (res) {
@@ -205,6 +351,11 @@
     });
   }
 
-  window.GikaOnline = { machineId: mid, version: cfg.version, checkUpdate: checkUpdate };
+  window.GikaOnline = {
+    machineId: mid, version: cfg.version, checkUpdate: checkUpdate,
+    verifyToken: verifyToken, createTransferCode: createTransferCode,
+    transferLicense: requestTransfer
+  };
   setTimeout(function () { checkLicense(); checkUpdate(); }, 1200);
+  setTimeout(checkRegistryOnline, 4000);
 })();
