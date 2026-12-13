@@ -41,6 +41,32 @@
   ];
 
   function el(id) { return document.getElementById(id); }
+
+  function icon(name, size) {
+    var P = {
+      folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      film: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 10h4M3 14h4M17 10h4M17 14h4"/>',
+      mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+      music: '<path d="M9 18V6l10-2v11"/><circle cx="6" cy="18" r="3"/><circle cx="16" cy="15" r="3"/>',
+      image: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="8.5" cy="10" r="1.5"/><path d="M21 15l-5-5-7 7"/>',
+      captions: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h4M7 14h7M15 14h2"/>',
+      swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+      layers: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+      seq: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/>',
+      star: '<polygon points="12 3 14.5 8.5 20.5 9.3 16 13.5 17.2 19.5 12 16.7 6.8 19.5 8 13.5 3.5 9.3 9.5 8.5"/>',
+      pin: '<path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+      audio: '<path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/>',
+      doc: '<path d="M6 2h8l4 4v16H6z"/><path d="M14 2v4h4"/>',
+      play: '<polygon points="6 4 20 12 6 20" fill="currentColor" stroke="none"/>',
+      pause: '<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>',
+      prev: '<rect x="4" y="5" width="2.5" height="14" fill="currentColor" stroke="none"/><polygon points="19 5 9 12 19 19" fill="currentColor" stroke="none"/>',
+      next: '<rect x="17.5" y="5" width="2.5" height="14" fill="currentColor" stroke="none"/><polygon points="5 5 15 12 5 19" fill="currentColor" stroke="none"/>',
+      check: '<path d="M4 12.5l5 5L20 6.5"/>'
+    };
+    var s = size || 15;
+    return '<svg class="ic-svg" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+           (P[name] || P.folder) + '</svg>';
+  }
   function showOverlay(node) { if (node) { node.classList.remove("hidden"); } }
   function hideOverlay(node) { if (node) { node.classList.add("hidden"); } }
 
@@ -198,11 +224,15 @@
     var count = parseInt(parts[2], 10);
     var empty = (count === 0);
 
-    statusEl.innerHTML =
+    var statusHtml =
       "المشروع: <b>" + esc(name) + "</b><br>" +
       (empty
         ? '<span class="ok">فاضي وجاهز — ممكن نعمل الفولدرات</span>'
         : "فيه " + count + " عنصر جوه البانل");
+    if (statusHtml !== handleInfo._lastHtml) {
+      statusEl.innerHTML = statusHtml;
+      handleInfo._lastHtml = statusHtml;
+    }
 
     var identity = name + "|" + path;
     if (empty && autoAsk.checked && !skipped[identity]) {
@@ -603,23 +633,28 @@
   /* ---------- فولدرات المشروع (تقرأ تلقائيًا) ---------- */
   var lastBinNames = "";
   var projectFolderNames = [];
-  var FOLDER_ICONS = ["📁","🎬","🎙","🎵","🖼","📝","⇄","⭐","🧩","🔊","🎞","📌"];
+  var FOLDER_ICONS = ["folder","film","mic","music","image","captions","swap","star","layers","audio","seq","pin"];
   var folderIcons = {};
   try { folderIcons = JSON.parse(localStorage.getItem("af_folder_icons") || "{}") || {}; }
   catch (e) { folderIcons = {}; }
 
   function defaultIcon(name) {
     var n = String(name || "").toLowerCase();
-    if (/voice|vo\b/.test(n)) { return "🎙"; }
-    if (/source|footage/.test(n)) { return "🎬"; }
-    if (/music|audio|sfx|sound/.test(n)) { return "🎵"; }
-    if (/image|photo|png|jpg|gfx/.test(n)) { return "🖼"; }
-    if (/srt|sub|caption/.test(n)) { return "📝"; }
-    if (/transition|wipe/.test(n)) { return "⇄"; }
-    if (/sequence|timeline/.test(n)) { return "🎞"; }
-    return "📁";
+    if (/voice|vo\b/.test(n)) { return "mic"; }
+    if (/source|footage/.test(n)) { return "film"; }
+    if (/music|audio|sfx|sound/.test(n)) { return "music"; }
+    if (/image|photo|png|jpg|gfx/.test(n)) { return "image"; }
+    if (/srt|sub|caption/.test(n)) { return "captions"; }
+    if (/transition|wipe/.test(n)) { return "swap"; }
+    if (/sequence|timeline/.test(n)) { return "layers"; }
+    return "folder";
   }
-  function iconFor(name) { return folderIcons[name] || defaultIcon(name); }
+  function iconFor(name) {
+    var v = folderIcons[name];
+    if (v && FOLDER_ICONS.indexOf(v) >= 0) { return icon(v, 16); }
+    if (v) { return v; }
+    return icon(defaultIcon(name), 16);
+  }
 
   function renderFolderCards() {
     var html = "";
@@ -661,8 +696,9 @@
     if (!e.target.getAttribute) { return; }
     var iconName = e.target.getAttribute("data-icon");
     if (iconName) {
-      var cur = iconFor(iconName);
-      var idx = FOLDER_ICONS.indexOf(cur);
+      var stored = folderIcons[iconName];
+      var curKey = (stored && FOLDER_ICONS.indexOf(stored) >= 0) ? stored : defaultIcon(iconName);
+      var idx = FOLDER_ICONS.indexOf(curKey);
       folderIcons[iconName] = FOLDER_ICONS[(idx + 1) % FOLDER_ICONS.length];
       try { localStorage.setItem("af_folder_icons", JSON.stringify(folderIcons)); } catch (e2) {}
       renderFolderCards();
@@ -693,10 +729,10 @@
   var browsePath = [];
 
   function kindBadge(kind) {
-    if (kind === "image") { return "🖼 صورة"; }
-    if (kind === "audio") { return "🎵 صوت"; }
-    if (kind === "video") { return "🎬 فيديو"; }
-    return "📄 ملف";
+    if (kind === "image") { return icon("image", 13) + " صورة"; }
+    if (kind === "audio") { return icon("audio", 13) + " صوت"; }
+    if (kind === "video") { return icon("film", 13) + " فيديو"; }
+    return icon("doc", 13) + " ملف";
   }
 
   function mediaUrl(path) {
@@ -708,15 +744,53 @@
 
   function thumbHtml(path, kind) {
     var url = mediaUrl(path);
-    if (!url) { return '<span class="pv-thumb icon">📄</span>'; }
+    if (!url) { return '<span class="pv-thumb icon">' + icon("doc", 16) + '</span>'; }
     if (kind === "image") {
-      return '<img class="pv-thumb" src="' + escAttr(url) + '">';
+      return '<img class="pv-thumb" src="' + escAttr(url) + '" loading="lazy">';
     }
     if (kind === "video") {
-      return '<video class="pv-thumb" src="' + escAttr(url) + '#t=0.1" preload="metadata" muted></video>';
+      return '<div class="pv-thumb icon thumb-video" data-video-src="' + escAttr(url) + '">' +
+             icon("play", 15) + '</div>';
     }
-    if (kind === "audio") { return '<span class="pv-thumb icon">🎵</span>'; }
-    return '<span class="pv-thumb icon">📄</span>';
+    if (kind === "audio") { return '<span class="pv-thumb icon">' + icon("audio", 16) + '</span>'; }
+    return '<span class="pv-thumb icon">' + icon("doc", 16) + '</span>';
+  }
+
+  var thumbIO = null;
+  function upgradeThumb(el) {
+    try {
+      var url = el.getAttribute("data-video-src");
+      if (!url || !el.parentNode) { return; }
+      var v = document.createElement("video");
+      v.className = "pv-thumb";
+      v.src = url + "#t=0.1";
+      v.preload = "metadata";
+      v.muted = true;
+      v.playsInline = true;
+      v.onerror = function () {
+        var d = document.createElement("span");
+        d.className = "pv-thumb icon";
+        d.innerHTML = icon("film", 16);
+        if (v.parentNode) { v.parentNode.replaceChild(d, v); }
+      };
+      el.parentNode.replaceChild(v, el);
+    } catch (e) {}
+  }
+
+  function enhanceThumbs() {
+    var nodes = browseList.querySelectorAll("[data-video-src]");
+    if (!nodes || !nodes.length) { return; }
+    if (thumbIO) { try { thumbIO.disconnect(); } catch (e) {} }
+    if (typeof IntersectionObserver === "undefined") {
+      for (var i = 0; i < Math.min(nodes.length, 8); i++) { upgradeThumb(nodes[i]); }
+      return;
+    }
+    thumbIO = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) { upgradeThumb(en.target); thumbIO.unobserve(en.target); }
+      });
+    }, { rootMargin: "160px" });
+    for (var j = 0; j < nodes.length; j++) { thumbIO.observe(nodes[j]); }
   }
 
   var player = null;
@@ -793,21 +867,23 @@
     var stage = "";
     if (isVideo) {
       stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
-              '<video id="pvMedia" src="' + escAttr(url) + '" preload="metadata"></video></div>';
+              '<div class="pv-veil" id="pvVeil"><div class="pv-spin"></div><span>Loading…</span></div>' +
+              '<video id="pvMedia" src="' + escAttr(url) + '" preload="metadata" playsinline></video></div>';
     } else if (isAudio) {
       stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
-              '<div class="pv-art">🎵</div></div>' +
+              '<div class="pv-art">' + icon("music", 44) + '</div></div>' +
               '<audio id="pvMedia" src="' + escAttr(url) + '" preload="metadata"></audio>';
     } else if (it.kind === "image") {
       stage = '<div class="pv-stage" id="pvDrag" draggable="true" title="اسحب للتايم لاين">' +
-              '<img src="' + escAttr(url) + '"></div>';
+              '<div class="pv-veil" id="pvVeil"><div class="pv-spin"></div><span>Loading…</span></div>' +
+              '<img id="pvImg" src="' + escAttr(url) + '"></div>';
     } else {
       stage = '<div class="sub">' + esc(url) + '</div>';
     }
-    var playBtn = (isVideo || isAudio) ? '<button class="pv-btn" id="pvPlay">▶</button>' : "";
+    var playBtn = (isVideo || isAudio) ? '<button class="pv-btn" id="pvPlay">' + icon("play", 14) + '</button>' : "";
     var stepBtns = isVideo
-      ? '<button class="pv-btn" id="pvPrev">◀| فريم</button>' +
-        '<button class="pv-btn" id="pvNext">|▶ فريم</button>'
+      ? '<button class="pv-btn" id="pvPrev">' + icon("prev", 14) + ' فريم</button>' +
+        '<button class="pv-btn" id="pvNext">' + icon("next", 14) + ' فريم</button>'
       : "";
 
     browsePreview.innerHTML = '<div class="pv-card">' +
@@ -826,7 +902,7 @@
           '<button class="pv-btn mark-out" id="pvOut">Mark Out ]</button>' +
           '<button class="pv-btn" id="pvClear">مسح</button></div>' +
         '<div class="pv-row" style="margin-top:6px;">' +
-          '<button class="pv-btn insert" id="pvInsert">انزل المقطع على التايم لاين ✔</button></div>' +
+          '<button class="pv-btn insert" id="pvInsert">' + icon("check", 13) + ' انزل المقطع على التايم لاين</button></div>' +
       '</div></div>';
 
     trimGen++;
@@ -885,6 +961,19 @@
     }
     player.update = updateUi;
 
+    var veil = document.getElementById("pvVeil");
+    function hideVeil() { if (veil) { veil.classList.add("hidden"); } }
+    if (player.media) {
+      player.media.addEventListener("loadeddata", hideVeil);
+      player.media.addEventListener("error", hideVeil);
+    }
+    var pvImgEl = document.getElementById("pvImg");
+    if (pvImgEl) {
+      pvImgEl.addEventListener("load", hideVeil);
+      pvImgEl.addEventListener("error", hideVeil);
+    }
+    setTimeout(hideVeil, 2500);
+
     function makeDragGhost() {
       var g = document.createElement("div");
       g.className = "pv-drag-ghost";
@@ -893,7 +982,7 @@
         im.src = url;
         g.appendChild(im);
       } else {
-        g.textContent = (it.kind === "video" ? "🎬" : (it.kind === "audio" ? "🎵" : "📄"));
+        g.innerHTML = icon(it.kind === "video" ? "film" : (it.kind === "audio" ? "music" : "doc"), 22);
       }
       document.body.appendChild(g);
       return g;
@@ -928,8 +1017,8 @@
     var play = document.getElementById("pvPlay");
     if (play && player.media) {
       play.addEventListener("click", function () {
-        if (player.media.paused) { player.media.play(); play.textContent = "⏸"; }
-        else { player.media.pause(); play.textContent = "▶"; }
+        if (player.media.paused) { player.media.play(); play.innerHTML = icon("pause", 14); }
+        else { player.media.pause(); play.innerHTML = icon("play", 14); }
       });
     }
     if (player.media) {
@@ -1069,7 +1158,7 @@
       if (typ === "folder") {
         folderCount++;
         foldersHtml += '<div class="frow brow-row" data-folder-go="' + i + '">' +
-          '<span class="folder-icon">📁</span>' +
+          '<span class="folder-icon">' + icon("folder", 16) + '</span>' +
           '<span class="fbody"><span class="fname">' + esc(nm) + '</span>' +
           '<span class="fmeta">فولدر — اضغط للدخول</span></span></div>';
       } else {
@@ -1083,6 +1172,7 @@
       }
     }
     browseList.innerHTML = crumbsHtml() + foldersHtml + filesHtml;
+    enhanceThumbs();
     if (!folderCount && !fileCount) {
       browseList.innerHTML += '<div class="sub">الفولدر فاضي.</div>';
     }
