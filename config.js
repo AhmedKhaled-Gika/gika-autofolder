@@ -1,7 +1,7 @@
 /* Gika Auto_Folder — online config.
    CHANGE THE TWO LINES BELOW TO YOUR GITHUB USER / REPO. */
 var GIKA_CONFIG = {
-  version: "0.7.34",
+  version: "0.7.35",
   user: "AhmedKhaled-Gika",
   repo: "gika-autofolder",
   branch: "main",

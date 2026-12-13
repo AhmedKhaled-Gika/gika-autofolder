@@ -743,9 +743,17 @@
     return (m < 10 ? "0" : "") + m + ":" + (sec < 10 ? "0" : "") + sec;
   }
 
-  function previewItem(idx) {
+  function scrollPreviewIntoView() {
+    try { browsePreview.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {}
+  }
+
+  function previewItem(idx, row) {
     var it = browseItems[idx];
     if (!it || it.kind === "folder") { return; }
+    if (row && row.parentNode) {
+      if (row.nextSibling) { row.parentNode.insertBefore(browsePreview, row.nextSibling); }
+      else { row.parentNode.appendChild(browsePreview); }
+    }
     var url = mediaUrl(it.path);
     var name = esc(it.name);
     var badge = '<span class="kind-badge ' + esc(it.kind) + '">' + kindBadge(it.kind) + '</span>';
@@ -753,6 +761,7 @@
       browsePreview.innerHTML = '<div class="pv-card"><div class="pv-head">' + badge +
         '<span class="pv-name">' + name + '</span></div><div class="pv-body">' +
         '<div class="sub">مفيش مسار للعرض.</div></div></div>';
+      scrollPreviewIntoView();
       return;
     }
 
@@ -1002,6 +1011,7 @@
     } else {
       loadFps();
     }
+    scrollPreviewIntoView();
   }
 
   function crumbsHtml() {
@@ -1062,7 +1072,14 @@
   }
 
   var lastBrowsePath = "";
+  function parkPreview() {
+    var card = browseList.parentNode;
+    if (card && browsePreview.parentNode !== card) { card.appendChild(browsePreview); }
+    else if (card) { card.appendChild(browsePreview); }
+  }
+
   function showBrowseFiles() {
+    parkPreview();
     var key = browsePath.join("/");
     if (key !== lastBrowsePath) {
       browsePreview.innerHTML = "";
@@ -1086,7 +1103,7 @@
     if (!row) { return; }
     var fi = row.getAttribute("data-file");
     var fo = row.getAttribute("data-folder-go");
-    if (fi !== null && fi !== undefined) { previewItem(parseInt(fi, 10)); }
+    if (fi !== null && fi !== undefined) { previewItem(parseInt(fi, 10), row); }
     else if (fo !== null && fo !== undefined) {
       var it = browseItems[parseInt(fo, 10)];
       if (it) { browsePath.push(it.name); showBrowseFiles(); }
