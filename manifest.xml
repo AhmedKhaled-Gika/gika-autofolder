@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.ahmed.autofolders" ExtensionBundleVersion="1.0.7" ExtensionBundleName="Auto Folders">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.ahmed.autofolders" ExtensionBundleVersion="1.0.7" ExtensionBundleName="Gika_Auto_Folders">
     <ExtensionList>
         <Extension Id="com.ahmed.autofolders.panel" Version="1.0.7"/>
     </ExtensionList>
@@ -32,10 +32,11 @@
                 </Lifecycle>
                 <UI>
                     <Type>Panel</Type>
-                    <Menu>Auto Folders</Menu>
+                    <Menu>Gika_Auto_Folders</Menu>
                     <Geometry>
-                        <Size><Width>340</Width><Height>430</Height></Size>
-                        <MinSize><Width>280</Width><Height>260</Height></MinSize>
+                        <Size><Width>760</Width><Height>900</Height></Size>
+                        <MinSize><Width>460</Width><Height>480</Height></MinSize>
+                        <MaxSize><Width>1400</Width><Height>1400</Height></MaxSize>
                     </Geometry>
                 </UI>
             </DispatchInfo>

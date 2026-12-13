@@ -22,7 +22,7 @@
 
   var SEP = "\u0001";        // نفس الفاصل الموجود في host.jsx
   var FIELD = "\u0002";      // فاصل بيانات العنصر
-  var POLL_MS = 2000;
+  var POLL_MS = 4000;
   var KEY_AUTO = "af_auto_ask";
   var KEY_SKIP = "af_skipped_projects";
 
@@ -576,6 +576,35 @@
   /* ---------- فولدرات المشروع (تقرأ تلقائيًا) ---------- */
   var lastBinNames = "";
   var projectFolderNames = [];
+  var FOLDER_ICONS = ["📁","🎬","🎙","🎵","🖼","📝","⇄","⭐","🧩","🔊","🎞","📌"];
+  var folderIcons = {};
+  try { folderIcons = JSON.parse(localStorage.getItem("af_folder_icons") || "{}") || {}; }
+  catch (e) { folderIcons = {}; }
+
+  function defaultIcon(name) {
+    var n = String(name || "").toLowerCase();
+    if (/voice|vo\b/.test(n)) { return "🎙"; }
+    if (/source|footage/.test(n)) { return "🎬"; }
+    if (/music|audio|sfx|sound/.test(n)) { return "🎵"; }
+    if (/image|photo|png|jpg|gfx/.test(n)) { return "🖼"; }
+    if (/srt|sub|caption/.test(n)) { return "📝"; }
+    if (/transition|wipe/.test(n)) { return "⇄"; }
+    if (/sequence|timeline/.test(n)) { return "🎞"; }
+    return "📁";
+  }
+  function iconFor(name) { return folderIcons[name] || defaultIcon(name); }
+
+  function renderFolderCards() {
+    var html = "";
+    for (var j = 0; j < projectFolderNames.length; j++) {
+      var n = projectFolderNames[j];
+      html += '<button class="folder-item" data-folder="' + escAttr(n) + '" ' +
+              'title="اضغط على الأيقونة لتغييرها">' +
+                '<span class="ic" data-icon="' + escAttr(n) + '">' + iconFor(n) + '</span>' +
+                '<span class="nm">' + esc(n) + '</span></button>';
+    }
+    el("projectFolders").innerHTML = html || '<div class="sub">مفيش فولدرات في المشروع.</div>';
+  }
 
   function renderProjectFolders(res) {
     if (!res || res.indexOf("ERR:") === 0 || res === "NOPROJECT") {
@@ -598,20 +627,20 @@
     if (bc) { bc.textContent = names.length + " BINS"; }
     fillBrowseSelect();
 
-    if (!names.length) {
-      el("projectFolders").innerHTML = '<div class="sub">مفيش فولدرات في المشروع.</div>';
-      return;
-    }
-    var html = "";
-    for (var j = 0; j < names.length; j++) {
-      html += '<button style="width:100%;margin-bottom:5px;background:#3a4a5a;" ' +
-              'data-folder="' + escAttr(names[j]) + '">📁 ' + esc(names[j]) + '</button>';
-    }
-    el("projectFolders").innerHTML = html;
+    renderFolderCards();
   }
 
   el("projectFolders").addEventListener("click", function (e) {
     if (!e.target.getAttribute) { return; }
+    var iconName = e.target.getAttribute("data-icon");
+    if (iconName) {
+      var cur = iconFor(iconName);
+      var idx = FOLDER_ICONS.indexOf(cur);
+      folderIcons[iconName] = FOLDER_ICONS[(idx + 1) % FOLDER_ICONS.length];
+      try { localStorage.setItem("af_folder_icons", JSON.stringify(folderIcons)); } catch (e2) {}
+      renderFolderCards();
+      return;
+    }
     var folder = e.target.getAttribute("data-folder");
     if (folder) { openSinglePick(folder); }
   });
@@ -891,21 +920,25 @@
         updateUi();
       });
     }
+    var trimTimer = null;
     function maybePrepareTrim() {
       var gen = ++trimGen;
       player.trimPath = "";
-      if (player.in >= 0 && player.out > player.in && it.path) {
-        log("جاري تجهيز المقطع من " + fmtTime(player.in) + " لـ " + fmtTime(player.out) + "…");
+      if (trimTimer) { clearTimeout(trimTimer); }
+      if (player.in < 0 || player.out <= player.in || !it.path) { return; }
+      log("جاري تجهيز المقطع…");
+      trimTimer = setTimeout(function () {
+        if (gen !== trimGen) { return; }
         prepareTrim(it, player.in, player.out, function (p) {
           if (gen !== trimGen) { return; }
           if (p) {
             player.trimPath = p;
-            log("المقطع الجديد جاهز («" + fmtTime(player.in) + "→" + fmtTime(player.out) + "») — اسحبه ✔");
+            log("المقطع جاهز («" + fmtTime(player.in) + "→" + fmtTime(player.out) + "») — اسحبه ✔");
           } else {
             log("مش قادر أجهز ملف مقصوص — السحب هياخد الملف كامل");
           }
         });
-      }
+      }, 350);
     }
     document.getElementById("pvIn").addEventListener("click", function () {
       player.in = now();
@@ -943,16 +976,23 @@
     });
     updateUi();
 
-    if (isVideo && it.path) {
+    function loadFps() {
+      if (loadFps.done) { return; }
+      loadFps.done = true;
+      if (!isVideo || !it.path) { return; }
       es('AFP_getFps("' + encodeURIComponent(it.path) + '")', function (r) {
         var f = parseFloat(r);
         var fpsEl = document.getElementById("pvFps");
         var hint = document.getElementById("pvFpsHint");
         if (fpsEl && isFinite(f) && f > 0) { fpsEl.value = String(f); }
-        if (hint) {
-          hint.textContent = (isFinite(f) && f > 0 ? "FPS " + f + " ✓" : "FPS 30");
-        }
+        if (hint) { hint.textContent = (isFinite(f) && f > 0 ? "FPS " + f + " ✓" : "FPS 30"); }
       });
+    }
+    if (player.media) {
+      player.media.addEventListener("loadedmetadata", loadFps);
+      setTimeout(loadFps, 900);
+    } else {
+      loadFps();
     }
   }
 
@@ -1078,5 +1118,5 @@
   setTimeout(function () { es("AFP_projectInfo()", handleInfo); }, 800);
   setTimeout(pollFolders, 1000);
   setInterval(function () { es("AFP_projectInfo()", handleInfo); }, POLL_MS);
-  setInterval(pollFolders, 2000);
+  setInterval(pollFolders, 6000);
 })();

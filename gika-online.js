@@ -15,21 +15,42 @@
     return "https://raw.githubusercontent.com/" + cfg.user + "/" + cfg.repo + "/" + cfg.branch + "/";
   }
 
+  function machineIdFile() {
+    var baseDir = process.env.APPDATA || os.homedir();
+    return path.join(baseDir, "Gika Auto_Folder", "machine-id.txt");
+  }
+
   function machineId() {
     try {
-      var mac = "";
-      var ifs = os.networkInterfaces();
-      for (var k in ifs) {
-        for (var i = 0; i < ifs[k].length; i++) {
-          var it = ifs[k][i];
-          if (!it.internal && it.mac && it.mac !== "00:00:00:00:00:00") { mac = it.mac; break; }
-        }
-        if (mac) { break; }
+      var file = machineIdFile();
+      if (fs.existsSync(file)) {
+        var saved = String(fs.readFileSync(file, "utf8") || "").trim();
+        if (saved) { return saved; }
       }
-      var raw = os.hostname() + "|" + mac;
+      try {
+        var legacy = path.join(extensionDir(), "gika-machine-id.txt");
+        if (legacy && fs.existsSync(legacy)) {
+          var oldId = String(fs.readFileSync(legacy, "utf8") || "").trim();
+          if (oldId) {
+            try {
+              var ldir = path.dirname(file);
+              if (!fs.existsSync(ldir)) { fs.mkdirSync(ldir, { recursive: true }); }
+              fs.writeFileSync(file, oldId, "utf8");
+            } catch (eL) {}
+            return oldId;
+          }
+        }
+      } catch (e0) {}
+      var raw = os.hostname() + "|" + os.platform() + "|" + os.arch() + "|" + Date.now() + "|" + Math.random();
       var h = 0;
       for (var j = 0; j < raw.length; j++) { h = ((h << 5) - h + raw.charCodeAt(j)) | 0; }
-      return Math.abs(h).toString(36);
+      var id = Math.abs(h).toString(36);
+      try {
+        var dir = path.dirname(file);
+        if (!fs.existsSync(dir)) { fs.mkdirSync(dir, { recursive: true }); }
+        fs.writeFileSync(file, id, "utf8");
+      } catch (e2) {}
+      return id;
     } catch (e) { return "unknown"; }
   }
 

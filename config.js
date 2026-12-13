@@ -1,11 +1,11 @@
 /* Gika Auto_Folder — online config.
    CHANGE THE TWO LINES BELOW TO YOUR GITHUB USER / REPO. */
 var GIKA_CONFIG = {
-  version: "0.7.31",
+  version: "0.7.33",
   user: "AhmedKhaled-Gika",
   repo: "gika-autofolder",
   branch: "main",
-  ownerMachine: "vlemig",
+  ownerMachine: "u1muum",
   files: [
     { from: "licenses.json", to: "licenses.json" },
     { from: "index.html", to: "index.html" },
