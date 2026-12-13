@@ -10,7 +10,7 @@
   var https = require("https");
   var crypto = require("crypto");
   var Buffer = require("buffer").Buffer;
-  var SECRET = ["GikaAutoFolder", "v1", "s3cr3t", "9f27c41a", "do-not-share"].join("::");
+  var SECRET = String.fromCharCode(71,105,107,97,65,117,116,111,70,111,108,100,101,114,58,58,118,49,58,58,115,51,99,114,51,116,58,58,57,102,50,55,99,52,49,97,58,58,100,111,45,110,111,116,45,115,104,97,114,101);
   var cfg = (typeof GIKA_CONFIG !== "undefined") ? GIKA_CONFIG : null;
   if (!cfg) { return; }
 
@@ -183,7 +183,39 @@
     });
   }
 
+  function showTransferConfirm(onConfirm) {
+    if (document.getElementById("transferConfirmOverlay")) { return; }
+    var wrap = document.createElement("div");
+    wrap.id = "transferConfirmOverlay";
+    wrap.className = "overlay";
+    wrap.style.zIndex = "61";
+    wrap.innerHTML =
+      '<div class="modal" style="max-width:380px;">' +
+        '<div class="modal-head"><div><h2 style="margin:0;font-size:14px;">نقل الترخيص لجهاز تاني؟</h2>' +
+        '<p class="mono" style="margin:3px 0 0;">تحتاج اتصال بالإنترنت</p></div></div>' +
+        '<div class="modal-body">' +
+          '<p class="mono">لو كمّلت، التفعيل هيتلغي من الجهاز ده فورًا وهتحتاج كود نقل من صاحب التول عشان تفعّل الجهاز التاني بنفس الترخيص.</p>' +
+          '<p class="mono" style="color:#FFB4AB;">متكملش لو حد طلب منك تعمل كده وانت مش متأكد إنه صاحب التول.</p>' +
+        '</div>' +
+        '<div class="modal-foot">' +
+          '<button id="transferConfirmNo" type="button">إلغاء</button>' +
+          '<button id="transferConfirmYes" class="btn-primary" type="button">أيوه، انقل</button>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(wrap);
+    function close() { if (wrap.parentNode) { wrap.parentNode.removeChild(wrap); } }
+    document.getElementById("transferConfirmNo").addEventListener("click", close);
+    document.getElementById("transferConfirmYes").addEventListener("click", function () {
+      close();
+      onConfirm();
+    });
+  }
+
   function requestTransfer(done) {
+    showTransferConfirm(function () { requestTransferNow(done); });
+  }
+
+  function requestTransferNow(done) {
     done = done || function () {};
     if (cfg.ownerMachine === mid) {
       logLine("جهاز المالك لا يحتاج نقل ترخيص.");
@@ -255,6 +287,25 @@
     if (el) { el.textContent = msg; }
   }
 
+  function copyText(txt, cb) {
+    cb = cb || function () {};
+    var done = false;
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = txt;
+      ta.style.position = "fixed"; ta.style.left = "-9999px"; ta.style.top = "0";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      try { done = document.execCommand("copy"); } catch (e) {}
+      document.body.removeChild(ta);
+    } catch (e) {}
+    if (done) { cb(true); return; }
+    try {
+      navigator.clipboard.writeText(txt).then(function () { cb(true); }, function () { cb(false); });
+    } catch (e) { cb(false); }
+  }
+  window.GikaCopyText = copyText;
+
   /* ---------- license ---------- */
   function showLicenseDialog() {
     if (document.getElementById("licenseOverlay")) { return; }
@@ -268,6 +319,7 @@
         '<p class="mono" style="margin:3px 0 0;">هذا الجهاز غير مرخّص</p></div></div>' +
         '<div class="modal-body">' +
           '<p class="mono" style="word-break:break-all;">معرّف الجهاز: <b id="licenseMachine">' + mid + '</b></p>' +
+          '<button id="licenseCopyId" type="button">⧉ نسخ معرّف الجهاز</button>' +
           '<p class="mono">ابعث المعرّف لصاحب التول عشان يديك كود التفعيل.</p>' +
           '<textarea id="licenseKey" rows="3" placeholder="الصق كود التفعيل هنا…" style="font-family:Consolas,monospace;font-size:10px;word-break:break-all;"></textarea>' +
           '<p class="mono" id="licenseMsg" style="color:#FFB4AB;"></p>' +
@@ -275,6 +327,12 @@
         '<div class="modal-foot"><button id="licenseApply" class="btn-primary" type="button">تفعيل</button></div>' +
       '</div>';
     document.body.appendChild(wrap);
+    document.getElementById("licenseCopyId").addEventListener("click", function () {
+      copyText(mid, function (ok) {
+        document.getElementById("licenseMsg").textContent =
+          ok ? "اتنسخ معرّف الجهاز ✔" : "مش قادر أنسخ — انسخ المعرّف يدويًا";
+      });
+    });
     document.getElementById("licenseApply").addEventListener("click", function () {
       var key = (document.getElementById("licenseKey").value || "").trim();
       if (!key) { return; }

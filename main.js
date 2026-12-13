@@ -144,7 +144,26 @@
     });
   });
 
-  document.getElementById("transferLicenseBtn").addEventListener("click", function () {
+  document.getElementById("copyMachineBtn").addEventListener("click", function () {
+    var mid = (window.GikaOnline && window.GikaOnline.machineId) || "";
+    if (!mid) { log("معرّف الجهاز غير متاح."); return; }
+    function done(ok) {
+      log(ok ? "اتنسخ معرّف الجهاز ✔" : "انسخ المعرّف يدويًا: " + mid);
+    }
+    if (window.GikaCopyText) { window.GikaCopyText(mid, done); }
+    else {
+      try {
+        var ta = document.createElement("textarea");
+        ta.value = mid; ta.style.position = "fixed"; ta.style.left = "-9999px";
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        var ok = document.execCommand("copy");
+        document.body.removeChild(ta);
+        done(ok);
+      } catch (e) { done(false); }
+    }
+  });
+
+  document.getElementById("transferTopBtn").addEventListener("click", function () {
     if (!window.GikaOnline || !window.GikaOnline.transferLicense) {
       log("نقل الترخيص غير متاح في هذه النسخة.");
       return;
