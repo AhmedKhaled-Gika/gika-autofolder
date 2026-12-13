@@ -11,10 +11,10 @@
   },
   {
     "machine": "3w7d52",
-    "licenseId": "LIC-96D091CE",
-    "token": "GIKA2.M3c3ZDUyfExJQy05NkQwOTFDRXwwNzZmMjBjNjMwNGM5NjlhfDA.SnzinF793twRsFpC2H4jU7G3x0CVBFzCwp0BulMU11zU02grjgY5KCpnll11ixCC0d4VIjkB4e6WIOY3_xTRAQ",
+    "licenseId": "LIC-DB72A0CD",
+    "codeHash": "bf698d65c1ff03727563fa96d74f02b53face2453a1d09cd5cd6934bcb67267e",
     "active": true,
-    "name": "Trial user",
-    "exp": 0
+    "exp": 0,
+    "name": "Trial user"
   }
 ]
