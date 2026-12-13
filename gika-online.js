@@ -10,7 +10,9 @@
   var https = require("https");
   var crypto = require("crypto");
   var Buffer = require("buffer").Buffer;
-  var SECRET = String.fromCharCode(71,105,107,97,65,117,116,111,70,111,108,100,101,114,58,58,118,49,58,58,115,51,99,114,51,116,58,58,57,102,50,55,99,52,49,97,58,58,100,111,45,110,111,116,45,115,104,97,114,101);
+  var PUBLIC_KEY_PEM = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAlrh/1HKU+KlZV3dzTO3i3LdsgiH68vmeC3WhMpKxdI0=\n-----END PUBLIC KEY-----";
+  var pubKey = null;
+  try { pubKey = crypto.createPublicKey(PUBLIC_KEY_PEM); } catch (e) {}
   var cfg = (typeof GIKA_CONFIG !== "undefined") ? GIKA_CONFIG : null;
   if (!cfg) { return; }
 
@@ -91,14 +93,16 @@
       .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
 
-  function signBody(body) {
-    return crypto.createHmac("sha256", SECRET).update(body).digest("hex");
+  function b64urlDecodeBuf(s) {
+    s = String(s || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) { s += "="; }
+    return Buffer.from(s, "base64");
   }
 
   function parseToken(token) {
     try {
       var parts = String(token || "").trim().split(".");
-      if (parts.length !== 3 || parts[0] !== "GIKA") { return null; }
+      if (parts.length !== 3 || parts[0] !== "GIKA2") { return null; }
       var f = b64urlDecode(parts[1]).split("|");
       if (f.length !== 4) { return null; }
       return { machine: f[0], licenseId: f[1], nonce: f[2], exp: parseInt(f[3], 10) || 0, body: parts[1], sig: parts[2] };
@@ -110,17 +114,21 @@
     if (!p) { return { ok: false, reason: "format" }; }
     if (p.machine !== mid) { return { ok: false, reason: "machine" }; }
     if (p.exp > 0 && Math.floor(Date.now() / 1000) > p.exp) { return { ok: false, reason: "expired" }; }
-    var a = Buffer.from(signBody(p.body), "hex");
-    var b = Buffer.from(p.sig, "hex");
-    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) { return { ok: false, reason: "sig" }; }
+    var ok = false;
+    try { ok = pubKey && crypto.verify(null, Buffer.from(p.body, "utf8"), pubKey, b64urlDecodeBuf(p.sig)); }
+    catch (e) { ok = false; }
+    if (!ok) { return { ok: false, reason: "sig" }; }
     return { ok: true, exp: p.exp, licenseId: p.licenseId };
   }
 
-  function createTransferCode(licenseId) {
-    var payload = licenseId + "|" + mid + "|" + Math.floor(Date.now() / 1000) + "|" +
-                  crypto.randomBytes(8).toString("hex");
-    var body = b64urlEncode(payload);
-    return "TRANSFER." + body + "." + signBody(body);
+  function createTransferCode(licenseId, proofToken) {
+    var obj = {
+      licenseId: licenseId, oldMachine: mid,
+      ts: Math.floor(Date.now() / 1000),
+      nonce: crypto.randomBytes(8).toString("hex"),
+      proof: proofToken || readStoredToken()
+    };
+    return "TRANSFER2." + b64urlEncode(JSON.stringify(obj));
   }
 
   function licenseFile() {
