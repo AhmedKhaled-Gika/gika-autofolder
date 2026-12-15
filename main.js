@@ -213,7 +213,14 @@
   /* ---------- مراقبة المشروع ---------- */
   function handleInfo(res) {
     if (!res) return;
-    if (res === "EvalScript error.") return;
+    if (res === "EvalScript error.") {
+      if (!handleInfo._errShown) {
+        statusEl.innerHTML = '<span class="err">سكربت البريمير مش متحمّل — أعد فتح البريمير (Restart-Premiere-Clean.bat)</span>';
+        handleInfo._errShown = true;
+      }
+      return;
+    }
+    handleInfo._errShown = false;
     if (res.indexOf("ERR:") === 0) { log(res); return; }
     if (res === "NONE") { statusEl.textContent = "مفيش مشروع مفتوح."; return; }
 
@@ -669,6 +676,13 @@
   }
 
   function renderProjectFolders(res) {
+    if (res === "EvalScript error.") {
+      if (lastBinNames !== "__eval_error__") {
+        el("projectFolders").innerHTML = '<div class="sub">سكربت البريمير مش متحمّل — أعد فتح البريمير.</div>';
+        lastBinNames = "__eval_error__";
+      }
+      return;
+    }
     if (!res || res.indexOf("ERR:") === 0 || res === "NOPROJECT") {
       el("projectFolders").innerHTML = '<div class="sub">مفيش مشروع مفتوح.</div>';
       lastBinNames = "";
@@ -1133,6 +1147,10 @@
   }
 
   function renderBrowse(res) {
+    if (res === "EvalScript error.") {
+      browseList.innerHTML = '<div class="sub">سكربت البريمير مش متحمّل — اقفل البريمير من Task Manager وافتحه تاني (Restart-Premiere-Clean.bat).</div>';
+      return;
+    }
     if (!res || res.indexOf("ERR:") === 0) {
       browseList.innerHTML = '<div class="sub">مش قادر أقرأ الفولدر.</div>';
       return;
